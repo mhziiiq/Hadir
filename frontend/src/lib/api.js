@@ -1,0 +1,267 @@
+// Mock data layer standing in for Supabase.
+// API shape mirrors the planned backend (Users, Attendance, Settings tables with a
+// unique user_id+date constraint and department scoping) so swapping to the real
+// Supabase client later only means replacing the function bodies.
+
+const USERS_KEY = 'hadir_users'
+const ATTENDANCE_KEY = 'hadir_attendance'
+const SETTINGS_KEY = 'hadir_settings'
+const SESSION_KEY = 'hadir_session'
+
+// Status model from the UI concept: Pending is system-derived, never selectable.
+export const WORK_STATUSES = ['WIO', 'WOO', 'WFH']
+export const ALL_STATUSES = ['WIO', 'WOO', 'WFH', 'Mix', 'On Leave', 'MC']
+
+export const STATUS_LABELS = {
+  WIO: 'Working in Office',
+  WOO: 'Working Out of Office',
+  WFH: 'Working from Home',
+  Mix: 'Mixed arrangement',
+  'On Leave': 'Specify leave type',
+  MC: 'Medical Leave',
+}
+
+const DEFAULT_USERS = [
+  { user_id: 'u1', name: 'Aisyah Rahman', email: 'aisyah@hadir.app', role: 'admin', department: 'DQS', active: true },
+  { user_id: 'u2', name: 'Aina Rahman', email: 'aina@hadir.app', role: 'employee', department: 'DQS', active: true },
+  { user_id: 'u3', name: 'Daniel Lim', email: 'daniel@hadir.app', role: 'employee', department: 'DQS', active: true },
+  { user_id: 'u4', name: 'Farah Aziz', email: 'farah@hadir.app', role: 'employee', department: 'DQS', active: true },
+  { user_id: 'u5', name: 'Amir Hassan', email: 'amir@hadir.app', role: 'employee', department: 'DQS', active: true },
+]
+
+const DEFAULT_SETTINGS = {
+  reminder_time: '08:00',
+  followup_time: '09:00',
+  summary_time: '10:00',
+  working_days: [1, 2, 3, 4, 5],
+  deadline: '09:00',
+  departments: ['DQS'],
+}
+
+function seed() {
+  // Bump when the demo data model changes so stale localStorage is replaced.
+  const DATA_VERSION = '2'
+  if (localStorage.getItem('hadir_data_version') !== DATA_VERSION) {
+    localStorage.removeItem(USERS_KEY)
+    localStorage.removeItem(ATTENDANCE_KEY)
+    localStorage.removeItem(SETTINGS_KEY)
+    localStorage.setItem('hadir_data_version', DATA_VERSION)
+  }
+  if (!localStorage.getItem(USERS_KEY)) {
+    localStorage.setItem(USERS_KEY, JSON.stringify(DEFAULT_USERS))
+  }
+  if (!localStorage.getItem(SETTINGS_KEY)) {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(DEFAULT_SETTINGS))
+  }
+  if (!localStorage.getItem(ATTENDANCE_KEY)) {
+    const today = malaysiaToday()
+    const yesterday = shiftDate(today, -1)
+    const demo = [
+      rec('u2', today, 'WIO', '08:02'),
+      rec('u3', today, 'Mix', '08:20', { modes: ['WIO', 'WFH'] }),
+      rec('u4', today, 'On Leave', '07:55', { leave_type: 'AL' }),
+      // u5 intentionally absent today -> pending
+      rec('u2', yesterday, 'WIO', '08:10'),
+      rec('u3', yesterday, 'WFH', '08:35'),
+      rec('u4', yesterday, 'WIO', '08:05'),
+      rec('u5', yesterday, 'WOO', '09:12'),
+    ]
+    localStorage.setItem(ATTENDANCE_KEY, JSON.stringify(demo))
+  }
+}
+
+function rec(user_id, date, status, time, extra = {}) {
+  return {
+    attendance_id: 'a' + user_id + date + status.replace(/\s/g, ''),
+    user_id,
+    date,
+    status,
+    ...extra,
+    submitted_at: `${date}T${time}:00+08:00`,
+  }
+}
+
+function read(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key)
+    return raw ? JSON.parse(raw) : fallback
+  } catch {
+    return fallback
+  }
+}
+
+function write(key, value) {
+  localStorage.setItem(key, JSON.stringify(value))
+}
+seed()
+
+// ---- Dates (Malaysia, UTC+8) ----
+
+export function malaysiaToday() {
+  return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10)
+}
+
+export function shiftDate(date, days) {
+  return new Date(new Date(date + 'T00:00+08:00').getTime() + days * 86400 * 1000)
+    .toISOString()
+    .slice(0, 10)
+}
+
+// ---- Auth (magic-link simulation) ----
+
+export function requestMagicLink(email) {
+  const user = read(USERS_KEY, []).find(
+    (u) => u.email.toLowerCase() === email.trim().toLowerCase() && u.active !== false
+  )
+  if (!user) throw new Error('No account found for this email. Ask your admin to register you.')
+  write(SESSION_KEY, { user_id: user.user_id, issued_at: new Date().toISOString() })
+  return user
+}
+
+export function getSession() {
+  const session = read(SESSION_KEY, null)
+  if (!session) return null
+  if (Date.now() - new Date(session.issued_at).getTime() > 7 * 86400 * 1000) return null
+  return read(USERS_KEY, []).find((u) => u.user_id === session.user_id) || null
+}
+
+export function signOut() {
+  localStorage.removeItem(SESSION_KEY)
+}
+
+// ---- Attendance ----
+
+export function getTodayRecord(userId) {
+  return read(ATTENDANCE_KEY, []).find((r) => r.user_id === userId && r.date === malaysiaToday()) || null
+}
+
+// One record per employee per day (unique user_id + date): insert or update.
+export function submitAttendance(userId, payload) {
+  const records = read(ATTENDANCE_KEY, [])
+  const today = malaysiaToday()
+  const existing = records.find((r) => r.user_id === userId && r.date === today)
+  const data = { ...payload, submitted_at: new Date().toISOString() }
+  if (existing) {
+    Object.assign(existing, data)
+    write(ATTENDANCE_KEY, records)
+    return existing
+  }
+  const record = { attendance_id: 'a' + Date.now(), user_id: userId, date: today, ...data }
+  records.push(record)
+  write(ATTENDANCE_KEY, records)
+  return record
+}
+
+export function getAttendanceByDate(date, department) {
+  const users = read(USERS_KEY, []).filter((u) => !department || u.department === department)
+  const ids = new Set(users.map((u) => u.user_id))
+  return read(ATTENDANCE_KEY, []).filter((r) => r.date === date && ids.has(r.user_id))
+}
+
+export function getAttendanceRange(from, to, department) {
+  const users = read(USERS_KEY, []).filter((u) => !department || u.department === department)
+  const ids = new Set(users.map((u) => u.user_id))
+  return read(ATTENDANCE_KEY, [])
+    .filter((r) => (!from || r.date >= from) && (!to || r.date <= to) && ids.has(r.user_id))
+    .sort((a, b) => (a.date < b.date ? 1 : -1))
+}
+
+export function getAttendanceForUser(userId, from, to) {
+  return getAttendanceRange(from, to).filter((r) => r.user_id === userId)
+}
+
+// ---- Users ----
+
+export function getUsers(department) {
+  return read(USERS_KEY, []).filter((u) => !department || u.department === department)
+}
+
+export function addMember({ name, email, role = 'employee', department }) {
+  const users = read(USERS_KEY, [])
+  if (users.some((u) => u.email.toLowerCase() === email.toLowerCase())) {
+    throw new Error('A member with this email already exists.')
+  }
+  const user = { user_id: 'u' + Date.now(), name, email, role, department, active: true }
+  users.push(user)
+  write(USERS_KEY, users)
+  return user
+}
+
+export function updateMember(userId, patch) {
+  const users = read(USERS_KEY, [])
+  const u = users.find((x) => x.user_id === userId)
+  if (u) Object.assign(u, patch)
+  write(USERS_KEY, users)
+  return u
+}
+
+export function deactivateMember(userId) {
+  updateMember(userId, { active: false })
+}
+
+// ---- Settings ----
+
+export function getSettings() {
+  return read(SETTINGS_KEY, DEFAULT_SETTINGS)
+}
+
+export function saveSettings(s) {
+  write(SETTINGS_KEY, s)
+}
+
+// ---- Derived: department day summary (Pending is system-derived) ----
+
+export function getDaySummary(date, department) {
+  const users = getUsers(department).filter((u) => u.active !== false)
+  const records = getAttendanceByDate(date, department)
+  const members = users.map((u) => {
+    const r = records.find((x) => x.user_id === u.user_id)
+    return { ...u, ...r, status: r ? r.status : 'Pending' }
+  })
+  const totals = ALL_STATUSES.concat('Pending').map((s) => ({
+    status: s,
+    count: members.filter((m) => m.status === s).length,
+  }))
+  const responded = members.filter((m) => m.status !== 'Pending')
+  return {
+    date,
+    members,
+    totals,
+    responded,
+    pending: members.filter((m) => m.status === 'Pending'),
+    responseRate: members.length ? Math.round((responded.length / members.length) * 100) : 0,
+  }
+}
+
+// ---- Exports ----
+
+function csvEscape(v) {
+  const s = String(v ?? '')
+  return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s
+}
+
+export function toCSV(rows) {
+  const header = ['Name', 'Email', 'Department', 'Date', 'Status', 'Detail', 'Submitted At']
+  const lines = rows.map((r) =>
+    [r.name, r.email, r.department, r.date, r.status, detailText(r), r.submitted_at]
+      .map(csvEscape)
+      .join(',')
+  )
+  return [header.join(','), ...lines].join('\n')
+}
+
+export function detailText(r) {
+  if (r.status === 'Mix') return (r.modes || []).join(' + ')
+  if (r.status === 'On Leave') return r.leave_type || ''
+  return ''
+}
+
+export function whatsappSummary(date, department) {
+  const s = getDaySummary(date, department)
+  const lines = [`*Hadir — ${s.date}*`]
+  s.responded.forEach((m) =>
+    lines.push(`✅ ${m.name} — ${m.status}${detailText(m) ? ` (${detailText(m)})` : ''}`)
+  )
+  s.pending.forEach((m) => lines.push(`⏳ ${m.name} — pending`))
+  return lines.join('\n')
+}
