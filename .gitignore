@@ -19,3 +19,8 @@ npm-debug.log*
 # --- OS / editor ---
 .DS_Store
 Thumbs.db
+
+# --- Auth PoC (Phase 1D) ---
+supabase/poc/auth-v4/.env
+supabase/poc/auth-v4/node_modules/
+supabase/poc/auth-v4/.poc-uuids.json
