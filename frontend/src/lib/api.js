@@ -113,11 +113,36 @@ export function shiftDate(date, days) {
 // ---- Auth (magic-link simulation) ----
 
 export function requestMagicLink(email) {
-  const user = read(USERS_KEY, []).find(
-    (u) => u.email.toLowerCase() === email.trim().toLowerCase() && u.active !== false
+  const normalizedEmail = email.trim().toLowerCase()
+
+  const demoAccount = DEFAULT_USERS.find(
+    (u) => u.email.toLowerCase() === normalizedEmail
   )
-  if (!user) throw new Error('No account found for this email. Ask your admin to register you.')
-  write(SESSION_KEY, { user_id: user.user_id, issued_at: new Date().toISOString() })
+
+  if (!demoAccount) {
+    throw new Error(
+      'Please activate your account using the code provided by your admin.'
+    )
+  }
+
+  const user = read(USERS_KEY, []).find(
+    (u) =>
+      u.user_id === demoAccount.user_id &&
+      u.email.toLowerCase() === normalizedEmail &&
+      u.active !== false
+  )
+
+  if (!user) {
+    throw new Error(
+      'This demo account is unavailable.'
+    )
+  }
+
+  write(SESSION_KEY, {
+    user_id: user.user_id,
+    issued_at: new Date().toISOString(),
+  })
+
   return user
 }
 
@@ -126,18 +151,11 @@ export function getSession() {
 
   if (!session) return null
 
-  if (
-    Date.now() -
-      new Date(session.issued_at).getTime() >
-    7 * 86400 * 1000
-  ) {
-    return null
-  }
-
   return read(USERS_KEY, []).find(
     (u) =>
       u.user_id === session.user_id &&
-      u.active !== false
+      u.active !== false &&
+      u.activated !== false
   ) || null
 }
 
@@ -390,6 +408,86 @@ export function generateActivationCode(userId) {
   }
 }
 
+export function redeemActivationCode(inputCode) {
+  const code = String(inputCode || '')
+    .trim()
+    .toUpperCase()
+
+  // Validate the activation code format.
+  if (!/^[A-Z]{2}[0-9]{4}$/.test(code)) {
+    throw new Error(
+      'Enter a valid activation code, for example TE4821.'
+    )
+  }
+
+  const records = read(ACTIVATION_KEY, [])
+
+  const activation = records.find(
+    (record) => record.code === code
+  )
+
+  // Invalid or replaced code.
+  if (!activation) {
+    throw new Error(
+      'Invalid or replaced activation code. Contact your admin.'
+    )
+  }
+
+  // Prevent reuse of an activation code.
+  if (activation.used_at) {
+    throw new Error(
+      'This activation code has already been used. Contact your admin for a new code.'
+    )
+  }
+
+  // Check the 24-hour expiry.
+  if (
+    Date.now() >=
+    new Date(activation.expires_at).getTime()
+  ) {
+    throw new Error(
+      'This activation code has expired. Ask your admin for a new code.'
+    )
+  }
+
+  const users = read(USERS_KEY, [])
+
+  const user = users.find(
+    (u) => u.user_id === activation.user_id
+  )
+
+  // Check account eligibility.
+  if (
+    !user ||
+    user.active === false ||
+    user.role !== 'employee' ||
+    user.department !== activation.department
+  ) {
+    throw new Error(
+      'This account is unavailable. Please contact your admin.'
+    )
+  }
+
+  const now = new Date().toISOString()
+
+  // Mark the employee account as activated.
+  user.activated = true
+  user.activated_at = now
+
+  // Mark the activation code as redeemed.
+  activation.used_at = now
+
+  write(USERS_KEY, users)
+  write(ACTIVATION_KEY, records)
+
+  // Create an authenticated employee session.
+  write(SESSION_KEY, {
+    user_id: user.user_id,
+    issued_at: now,
+  })
+
+  return user
+}
 // ---- Settings ----
 
 export function getSettings() {
