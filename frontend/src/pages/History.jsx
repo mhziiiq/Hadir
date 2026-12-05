@@ -33,6 +33,7 @@ const STATUSES = [
   'WFH',
   'Mix',
   'On Leave',
+  'MC',
 ]
 
 // Date helpers
@@ -76,10 +77,8 @@ function getRange(date, period) {
   }
 }
 
-function visibleStatus(record, personal = false) {
-  return !personal && record.status === 'MC'
-    ? 'On Leave'
-    : record.status
+function visibleStatus(record) {
+  return record.status
 }
 
 function getDescription(record, personal) {
@@ -95,14 +94,14 @@ function getDescription(record, personal) {
   }
 
   if (record.status === 'On Leave') {
-    return personal
-      ? record.leave_type || 'On Leave'
-      : 'Unavailable'
-  }
+  return personal
+    ? record.leave_type || 'On Leave'
+    : 'On Leave'
+}
 
-  if (record.status === 'MC') {
-    return personal ? 'Medical Leave' : 'Unavailable'
-  }
+if (record.status === 'MC') {
+  return 'Medical Leave'
+}
 
   return api.STATUS_LABELS[record.status]
     || record.status
@@ -140,7 +139,8 @@ function buildTrend(records, from, to, period) {
         WOO: 0,
         WFH: 0,
         Mix: 0,
-        'On Leave': 0,
+          'On Leave': 0,
+        MC: 0,
       }
     }
 
@@ -242,17 +242,17 @@ export default function History() {
     color: COLORS[status],
   }))
 
-  const leaveCount = breakdown.find(
-    (item) => item.name === 'On Leave'
-  )?.value || 0
+const officeCount = departmentRecords.filter(
+  (record) => record.status === 'WIO'
+).length
 
-  const officeCount = breakdown.find(
-    (item) => item.name === 'WIO'
-  )?.value || 0
+const leaveCount = departmentRecords.filter(
+  (record) => record.status === 'On Leave'
+).length
 
-  const officeRate = total
-    ? Math.round((officeCount / total) * 100)
-    : 0
+const mcCount = departmentRecords.filter(
+  (record) => record.status === 'MC'
+).length
 
   const trend = buildTrend(
     departmentRecords,
@@ -423,8 +423,8 @@ export default function History() {
               />
 
               <StatCard
-                label="Work arrangements"
-                value={total - leaveCount}
+                label="Total WIO"
+                value={officeCount}
               />
 
               <StatCard
@@ -433,8 +433,8 @@ export default function History() {
               />
 
               <StatCard
-                label="WIO share"
-                value={total ? `${officeRate}%` : '—'}
+                label="MC"
+                value={mcCount}
               />
             </div>
 
