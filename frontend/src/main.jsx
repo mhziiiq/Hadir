@@ -1,24 +1,28 @@
+
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import { AuthProvider } from './lib/auth'
 import NavBar from './components/NavBar'
 import { RequireAuth, RequireAdmin } from './components/Guards'
+
 import Login from './pages/Login'
 import EmployeeAttendance from './pages/EmployeeAttendance'
-import AdminDashboard from './pages/AdminDashboard'
+import TeamAvailability from './pages/TeamAvailability'
 import Team from './pages/Team'
 import History from './pages/History'
 import Profile from './pages/Profile'
 import Settings from './pages/Settings'
-import './index.css'
+import Manage from './pages/Manage'
 
-// Registers the service worker for offline/standalone PWA behaviour.
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {})
-  })
-}
+import './index.css'
+import Home from './pages/Home'
+
+//if ('serviceWorker' in navigator) {
+//  window.addEventListener('load', () => {
+//    navigator.serviceWorker.register('/sw.js').catch(() => {})
+//  })
+//}
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
@@ -26,6 +30,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
       <AuthProvider>
         <Routes>
           <Route path="/login" element={<Login />} />
+
           <Route
             element={
               <RequireAuth>
@@ -33,26 +38,49 @@ ReactDOM.createRoot(document.getElementById('root')).render(
               </RequireAuth>
             }
           >
-            <Route index element={<EmployeeAttendance />} />
+            <Route index element={<Home />} />
+
+<Route
+  path="/attendance"
+  element={<EmployeeAttendance />}
+/>
+
             <Route
               path="/team"
+              element={<TeamAvailability />}
+            />
+
+            <Route path="/history" element={<History />} />
+            <Route path="/profile" element={<Profile />} />
+
+            <Route
+              path="/manage"
+              element={
+                <RequireAdmin>
+                  <Manage />
+                </RequireAdmin>
+              }
+            />
+
+            <Route
+              path="/manage/members"
               element={
                 <RequireAdmin>
                   <Team />
                 </RequireAdmin>
               }
             />
+
             <Route
-              path="/settings"
+              path="/manage/settings"
               element={
                 <RequireAdmin>
                   <Settings />
                 </RequireAdmin>
               }
             />
-            <Route path="/history" element={<History />} />
-            <Route path="/profile" element={<Profile />} />
           </Route>
+
           <Route path="*" element={<Login />} />
         </Routes>
       </AuthProvider>

@@ -6,7 +6,8 @@ import StatusList from '../components/StatusList'
 import InstallPrompt from '../components/InstallPrompt'
 import { useNavigate } from 'react-router-dom'
 
-const MIX_MODES = ['WIO', 'WOO', 'WFH']
+const WORK_MODES = ['WIO', 'WOO', 'WFH']
+const MIX_MODES = ['WIO', 'WOO', 'WFH', 'AL', 'EL', 'HL']
 const LEAVE_TYPES = ['AL', 'EL', 'HL']
 
 function formatTime(iso) {
@@ -33,8 +34,14 @@ export default function EmployeeAttendance() {
   }
   useEffect(load, [user.user_id])
 
-  const canSubmit =
-    selected === 'Mix' ? modes.length >= 2 : selected === 'On Leave' ? !!leaveType : !!selected
+  const hasWorkMode = modes.some((m) => WORK_MODES.includes(m))
+
+const canSubmit =
+  selected === 'Mix'
+    ? modes.length >= 2 && hasWorkMode
+    : selected === 'On Leave'
+      ? !!leaveType.trim()
+      : !!selected
 
   const submit = () => {
     if (!canSubmit) return
@@ -125,37 +132,90 @@ export default function EmployeeAttendance() {
               />
 
               {/* Conditional input: Mix — select at least two work modes */}
-              {selected === 'Mix' && (
-                <div className="mt-4 border-t border-slate-100 pt-4">
-                  <p className="text-sm font-semibold text-slate-700">
-                    Select at least two work modes
-                    {modes.length < 2 && (
-                      <span className="ml-2 text-xs text-amber-600">
-                        ({2 - modes.length} more required)
-                      </span>
-                    )}
-                  </p>
-                  <div className="flex gap-2 mt-2">
-                    {MIX_MODES.map((m) => {
-                      const on = modes.includes(m)
-                      return (
-                        <button
-                          key={m}
-                          type="button"
-                          onClick={() =>
-                            setModes((prev) => (on ? prev.filter((x) => x !== m) : [...prev, m]))
-                          }
-                          className={`flex-1 rounded-xl py-2 text-sm font-semibold transition ${
-                            on ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-500'
-                          }`}
-                        >
-                          {m}
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-              )}
+              
+{/* Conditional input: Mix */}
+{selected === 'Mix' && (
+  <div className="mt-4 border-t border-slate-100 pt-4">
+    <p className="text-sm font-semibold text-slate-700">
+      Select at least two options
+    </p>
+
+    <p className="text-xs text-slate-500 mt-1">
+      Include at least one work arrangement.
+    </p>
+
+    {[
+      {
+        title: 'Work arrangement',
+        options: MIX_MODES.slice(0, 3),
+      },
+      {
+        title: 'Leave type',
+        options: MIX_MODES.slice(3),
+      },
+    ].map((group) => (
+      <div key={group.title} className="mt-4">
+        <p className="text-xs font-semibold text-slate-500 mb-2">
+          {group.title}
+        </p>
+
+        <div className="grid grid-cols-3 gap-2">
+          {group.options.map((m) => {
+            const on = modes.includes(m)
+
+            return (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={on}
+                onClick={() =>
+                  setModes((prev) =>
+                    prev.includes(m)
+                      ? prev.filter((x) => x !== m)
+                      : [...prev, m]
+                  )
+                }
+                className={`rounded-xl py-3 text-sm font-semibold transition ${
+                  on
+                    ? 'bg-teal-600 text-white'
+                    : 'bg-slate-100 text-slate-500'
+                }`}
+              >
+                {m}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+    ))}
+
+    {modes.length > 0 && (
+      <div className="mt-4 bg-slate-50 rounded-xl p-3">
+        <p className="text-xs text-slate-500">
+          Selected combination
+        </p>
+        <p className="text-sm font-semibold text-slate-700 mt-1">
+          {modes.join(' + ')}
+        </p>
+      </div>
+    )}
+
+    {modes.length < 2 ? (
+      <p className="mt-2 text-xs text-amber-600">
+        Select {2 - modes.length} more option(s).
+      </p>
+    ) : !hasWorkMode ? (
+      <p className="mt-2 text-xs text-amber-600">
+        Include at least one work arrangement.
+      </p>
+    ) : (
+      <p className="mt-2 text-xs text-teal-600">
+        Valid combination ✓
+      </p>
+    )}
+  </div>
+)}
+
 
               {/* Conditional input: On Leave — leave type */}
               {selected === 'On Leave' && (

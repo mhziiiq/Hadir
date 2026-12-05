@@ -30,11 +30,11 @@ const DEFAULT_USERS = [
 ]
 
 const DEFAULT_SETTINGS = {
+  reminders_enabled: true,
   reminder_time: '08:00',
-  followup_time: '09:00',
+  followup_time: '09:30',
   summary_time: '10:00',
   working_days: [1, 2, 3, 4, 5],
-  deadline: '09:00',
   departments: ['DQS'],
 }
 

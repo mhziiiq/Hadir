@@ -1,58 +1,63 @@
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { useAuth } from '../lib/auth'
 
-const EMPLOYEE_TABS = [
-  { to: '/', label: 'Home', icon: '🏠' },
-  { to: '/history', label: 'History', icon: '🗓' },
-  { to: '/profile', label: 'Profile', icon: '👤' },
+import { NavLink, Outlet } from 'react-router-dom'
+import { useAuth } from '../lib/auth'
+import {
+  House,
+  Users,
+  History,
+  UserRound,
+  Settings,
+} from 'lucide-react'
+
+const SHARED_TABS = [
+  { to: '/', label: 'Home', icon: House },
+  { to: '/team', label: 'Team', icon: Users },
+  { to: '/history', label: 'History', icon: History },
+  { to: '/profile', label: 'Profile', icon: UserRound },
 ]
 
 const ADMIN_TABS = [
-  { to: '/', label: 'Home', icon: '🏠' },
-  { to: '/team', label: 'Team', icon: '👥' },
-  { to: '/history', label: 'History', icon: '🗓' },
-  { to: '/settings', label: 'Settings', icon: '⚙️' },
+  ...SHARED_TABS,
+  { to: '/manage', label: 'Manage', icon: Settings },
 ]
 
 export default function NavBar() {
-  const { user, isAdmin, signOut } = useAuth()
-  const navigate = useNavigate()
-  const tabs = isAdmin ? ADMIN_TABS : EMPLOYEE_TABS
+  const { isAdmin } = useAuth()
+  const tabs = isAdmin ? ADMIN_TABS : SHARED_TABS
 
   return (
     <div className="min-h-dvh flex flex-col">
       <Outlet />
-      <nav className="fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 z-20">
+
+      <nav className="fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 z-20 pb-[env(safe-area-inset-bottom)]">
         <div className="max-w-md mx-auto flex">
-          {tabs.map((t) => (
-            <NavLink
-              key={t.to}
-              to={t.to}
-              end={t.to === '/'}
-              className={({ isActive }) =>
-                `flex-1 py-2.5 text-center text-xs font-medium ${
-                  isActive ? 'text-teal-700' : 'text-slate-400'
-                }`
-              }
-            >
-              <span className="block text-lg leading-tight">{t.icon}</span>
-              {t.label}
-            </NavLink>
-          ))}
-          <button
-            onClick={() => {
-              signOut()
-              navigate('/login')
-            }}
-            className="flex-1 py-2.5 text-center text-xs font-medium text-slate-400"
-          >
-            <span className="block text-lg leading-tight">👋</span>
-            Sign out
-          </button>
+          {tabs.map((tab) => {
+            const Icon = tab.icon
+
+            return (
+              <NavLink
+                key={tab.to}
+                to={tab.to}
+                end={tab.to === '/'}
+                className={({ isActive }) =>
+                  `flex-1 flex flex-col items-center
+                  justify-center gap-1 py-3
+                  text-[11px] font-medium transition-colors ${
+                    isActive
+                      ? 'text-teal-600'
+                      : 'text-slate-400 hover:text-slate-600'
+                  }`
+                }
+              >
+                <Icon size={22} strokeWidth={1.8} />
+                {tab.label}
+              </NavLink>
+            )
+          })}
         </div>
       </nav>
-      <div className="h-16" />
-      <p className="sr-only">Signed in as {user?.email}</p>
+
+      <div className="h-20 shrink-0" />
     </div>
   )
 }
