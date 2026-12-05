@@ -66,3 +66,61 @@ Mock uses fictional users (`aisyah@hadir.app` etc.) — these remain the seed fi
 - Statuses: `WIO, WOO, WFH, Mix, On Leave, MC` (plus derived `Pending`) — identical to the mock's `ALL_STATUSES`.
 - Realtime: dashboard refetch after mutation or realtime subscription (§08) — frontend polling interval can be removed once realtime is wired.
 - Errors: RPCs raise documented error messages so the frontend can render the required loading/empty/error/success states (§09).
+
+---
+
+# V4 Read RPC Contracts (Phase 1E.6/1E.7 — pending runtime validation)
+
+> **Status:** implemented in migration `0015_privacy_projections.sql`, statically validated only.
+> Runtime behaviour (RLS scoping, masking output, SQLSTATE behaviour) is **NOT yet verified against a live database** — see `docs/V4_DATABASE_VERIFICATION.md` for the Phase 2 execution plan. These signatures supersede the V3-era table in section 3 above for read paths.
+
+All five RPCs: EXECUTE granted to `authenticated` only (anon/PUBLIC revoked). Caller identity is `auth.uid()`; department is always **derived server-side** from the caller's profile — no client-supplied department arguments. Eligibility = active + activated profile in an active department (`hadir_internal.hadir_is_eligible()`).
+
+## `department_attendance(target_date date default null)`
+
+Returns today's masked department roster. `target_date`, if supplied, must equal today (past/future dates return no rows — history uses the history RPC).
+
+Returns `TABLE(user_id uuid, name text, status text, work_modes text[], masked_leave_components smallint, responded boolean)`:
+- `status`: `WIO | WOO | WFH | Mix | On Leave | Pending` — **`MC` is masked to `On Leave`** (OD-9, provisional); `Pending` is derived (absence of a record), never stored.
+- `work_modes`: for `Mix`, the WIO/WOO/WFH elements only (leave subtypes masked).
+- `masked_leave_components`: for `Mix`, the count of AL/EL/HL elements (no codes).
+- Never returns: `leave_type` codes, `submitted_at`/`updated_at`, `updated_by`, `provider_email`, activation data, push secrets.
+
+Errors: none expected beyond auth (zero rows when ineligible — eligibility enforced by checks, not errors).
+
+## `department_attendance_summary()`
+
+Returns `TABLE(total integer, responded integer, pending integer, response_rate numeric)`:
+- `total` = eligible active+activated members **including administrators** (OD-1).
+- `responded` = distinct eligible members with a record today; `Mix` counts as **one** response.
+- `pending` = total − responded; `response_rate` = `responded/total×100` (1 decimal), **NULL when total = 0** (empty state).
+
+## `department_attendance_history(from_date date, to_date date, granularity text default 'daily')`
+
+`granularity`: `'daily' | 'weekly' | 'monthly'`. Returns `TABLE(bucket date, records integer, wio integer, wfh integer, woo integer, mix integer, on_leave integer, pending_derived integer)`:
+- Totals count attendance **records, not unique employees**.
+- `wio` counts exact WIO only (Mix never included).
+- `on_leave` includes MC (masked; MC is indistinguishable in shared counts).
+- `pending_derived` is NULL for all buckets (reserved; historical pending requires snapshots).
+- **No response-rate output** for historical ranges (V4 forbids current-eligibility denominators).
+
+## `personal_attendance(from_date date, to_date date)`
+
+**Own records only** (`user_id = auth.uid()` enforced). Returns full detail: `TABLE(attendance_id uuid, date date, status text, mix_status text[], leave_type text, submitted_at timestamptz, updated_at timestamptz)` — includes own `leave_type` code and own MC unmasked (V4 §08). Ordered by date descending.
+
+## `department_directory()`
+
+Returns `TABLE(user_id uuid, name text, role text, is_active boolean, activated boolean)`:
+- Employees: eligible co-members only.
+- Admins: full own-department roster including inactive and unactivated members (administration).
+- **Never returns `provider_email`** (synthetic identities are internal).
+
+## Removed from the V3 contract
+
+`correct_attendance` (historical correction — V4 forbids), CSV export, email invitations, email reminders, `toCSV`/`whatsappSummary` server equivalents. Mutation RPCs (`submit_attendance`, `update_employee`, `deactivate_employee`, `update_settings`) and activation Edge Functions are **Phase 1F** — signatures will be appended here once implemented.
+
+### Frontend integration notes (column-level grants)
+
+- `profiles` uses a **column-level SELECT grant** (0016): `select('*')` may be rejected because it expands to the ungranted `provider_email` column. The frontend must either enumerate permitted columns explicitly or use the `department_directory()` RPC (recommended — it is the masked, supported path).
+- All five read RPCs above are **pending runtime validation**: signatures and response shapes are implemented and statically validated only; verify against the live disposable project in Phase 2 before frontend integration (Phase 3).
+- OD-6 (administrator sign-in method) and OD-9 (MC masking) remain **provisional team decisions**; OD-9 is implemented as the privacy-preserving default (MC → On Leave in all shared reads).

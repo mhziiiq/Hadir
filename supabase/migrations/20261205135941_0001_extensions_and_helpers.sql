@@ -1,18 +1,20 @@
--- 0001: Shared SQL helper functions.
--- Source: Hadir_System_Requirements_v3.pdf sections 04-07.
+-- 0001: Private schema, shared SQL helper functions (V4 revision).
+-- Source: Hadir_Database_Backend_Requirements_V4.pdf sections 03-08.
+-- OD-12: internal helpers live in hadir_internal, NOT exposed through the
+-- Data API (PostgREST only exposes schemas listed in api.schemas; only
+-- public is listed, so hadir_internal objects are invisible to clients).
 
--- pgcrypto is intentionally NOT installed: gen_random_uuid() has been a core
--- PostgreSQL function since version 13, and hosted Supabase projects run
--- PostgreSQL 15 or newer. NOTE: the local supabase/config.jsonc
--- db.major_version value does NOT prove the hosted project's actual version -
--- verify on the hosted database with `show server_version;` before relying on
--- version-specific behaviour. Installing pgcrypto would require superuser
--- privileges for no benefit.
+create schema if not exists hadir_internal;
 
--- MYT date derivation (spec sections 03, 08): attendance dates are server-derived
--- Asia/Kuala_Lumpur wall dates, never client-supplied. STABLE, not IMMUTABLE,
--- because the result depends on now().
-create or replace function public.hadir_my_today()
+-- gen_random_uuid() is core PostgreSQL (13+). No pgcrypto install (superuser
+-- not required; verify hosted version with `show server_version;`).
+-- NOTE: supabase/config.jsonc db.major_version does not prove the hosted
+-- project's actual version.
+
+-- MYT date derivation (V4 sections 02, 08): attendance dates are
+-- server-derived Asia/Kuala_Lumpur wall dates, never client-supplied.
+-- STABLE because the result depends on now().
+create or replace function hadir_internal.my_today()
 returns date
 language sql
 stable
@@ -20,15 +22,11 @@ as $$
   select (now() at time zone 'Asia/Kuala_Lumpur')::date;
 $$;
 
--- Mix validation helper (spec section 07). IMMUTABLE so CHECK constraints can
--- use it (no subqueries appear inside the CHECK itself). Rules:
---   - one-dimensional array (array_ndims = 1), no NULL elements
---   - elements restricted to WIO, WOO, WFH, AL, EL, HL (MC is never a mix element)
---   - 2-6 distinct elements
---   - at least one work arrangement (WIO/WOO/WFH)
--- Returns false (never NULL) for NULL or invalid input, so CHECK constraints
--- cannot be bypassed via NULL results.
-create or replace function public.hadir_mix_valid(mix_status text[])
+-- Mix validation helper (V4 section 02/07). IMMUTABLE (CHECK-usable).
+-- Rules: one-dimensional, no NULLs, elements from WIO/WOO/WFH/AL/EL/HL
+-- (MC is never a mix element), 2-6 distinct, at least one work option.
+-- Returns false (never NULL) for NULL or invalid input.
+create or replace function hadir_internal.mix_valid(mix_status text[])
 returns boolean
 language sql
 immutable
@@ -49,10 +47,10 @@ as $$
     false);
 $$;
 
--- Working-days validation helper (spec section 07). IMMUTABLE (usable in
--- CHECK). Rules: one-dimensional, no NULLs, 1-7 distinct ISO weekdays 1-7,
--- nonempty. Returns false (never NULL) for NULL or invalid input.
-create or replace function public.hadir_working_days_valid(days smallint[])
+-- Working-days validation helper (V4 section 06/07). IMMUTABLE.
+-- One-dimensional, no NULLs, 1-7 distinct ISO weekdays 1-7, nonempty.
+-- Returns false (never NULL) for NULL or invalid input.
+create or replace function hadir_internal.working_days_valid(days smallint[])
 returns boolean
 language sql
 immutable
@@ -69,14 +67,17 @@ as $$
     false);
 $$;
 
--- Restrict function EXECUTE grants (spec section 08). Revoke from PUBLIC
--- (PostgreSQL grants PUBLIC execute on functions by default) and from the
--- client roles. These helpers are internal validation building blocks used by
--- CHECK constraints and future SECURITY DEFINER RPCs; clients never need to
--- call them directly.
-revoke all on function public.hadir_my_today() from public;
-revoke all on function public.hadir_my_today() from anon, authenticated;
-revoke all on function public.hadir_mix_valid(mix_status text[]) from public;
-revoke all on function public.hadir_mix_valid(mix_status text[]) from anon, authenticated;
-revoke all on function public.hadir_working_days_valid(days smallint[]) from public;
-revoke all on function public.hadir_working_days_valid(days smallint[]) from anon, authenticated;
+-- EXECUTE grants (V4 section 08): none for PUBLIC or client roles. These
+-- helpers are internal validation building blocks for CHECK constraints and
+-- future SECURITY DEFINER RPCs. The service role (bypasses grants checks on
+-- its own objects) and object owners are the only users.
+revoke all on function hadir_internal.my_today() from public;
+revoke all on function hadir_internal.my_today() from anon, authenticated;
+revoke all on function hadir_internal.mix_valid(mix_status text[]) from public;
+revoke all on function hadir_internal.mix_valid(mix_status text[]) from anon, authenticated;
+revoke all on function hadir_internal.working_days_valid(days smallint[]) from public;
+revoke all on function hadir_internal.working_days_valid(days smallint[]) from anon, authenticated;
+
+-- USAGE on the private schema: revoked from client roles (defence in depth;
+-- default is no grant, made explicit).
+revoke usage on schema hadir_internal from public, anon, authenticated;

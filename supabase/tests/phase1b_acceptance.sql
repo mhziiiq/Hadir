@@ -1,7 +1,7 @@
 -- HADIR Phase 1B acceptance tests (schema level), revision 2.
 -- Fictional fixtures only. Entire script runs in one transaction and rolls
 -- back, so no state persists. NOT executed against any database yet.
--- Prerequisites: migrations 0001-0007 applied.
+-- Prerequisites: migrations 0001-0016 applied (V4 schema; revised in Phase 1E.7).
 --
 -- Negative attendance tests use fixed UNUSED dates (2000-01-01 and 2000-01-02)
 -- so the intended CHECK/FK violation fires before any UNIQUE(user_id, date)
@@ -86,17 +86,14 @@ values
   ('55555555-5555-5555-5555-555555555555'),  -- Balan (FINF admin)
   ('66666666-6666-6666-6666-666666666666');  -- Chong (FINF employee)
 
-insert into public.profiles (user_id, department_id, name, email, role)
+insert into public.profiles (user_id, department_id, name, provider_email, role)
 values
-  ('33333333-3333-3333-3333-333333333333', '11111111-1111-1111-1111-111111111111', 'Amir Hassan', 'amir.fiction@hadir.example', 'admin'),
-  ('44444444-4444-4444-4444-444444444444', '11111111-1111-1111-1111-111111111111', 'Aisyah Rahman', 'aisyah.fiction@hadir.example', 'employee'),
-  ('55555555-5555-5555-5555-555555555555', '22222222-2222-2222-2222-222222222222', 'Balan Fiction', 'balan.fiction@hadir.example', 'admin'),
-  ('66666666-6666-6666-6666-666666666666', '22222222-2222-2222-2222-222222222222', 'Chong Mei', 'chong.fiction@hadir.example', 'employee');
+  ('33333333-3333-3333-3333-333333333333', '11111111-1111-1111-1111-111111111111', 'Amir Hassan', '33333333-3333-3333-3333-333333333333@internal.hadir.example', 'admin'),
+  ('44444444-4444-4444-4444-444444444444', '11111111-1111-1111-1111-111111111111', 'Aisyah Rahman', '44444444-4444-4444-4444-444444444444@internal.hadir.example', 'employee'),
+  ('55555555-5555-5555-5555-555555555555', '22222222-2222-2222-2222-222222222222', 'Balan Fiction', '55555555-5555-5555-5555-555555555555@internal.hadir.example', 'admin'),
+  ('66666666-6666-6666-6666-666666666666', '22222222-2222-2222-2222-222222222222', 'Chong Mei', '66666666-6666-6666-6666-666666666666@internal.hadir.example', 'employee');
 
-insert into public.settings (department_id)
-values
-  ('11111111-1111-1111-1111-111111111111'),
-  ('22222222-2222-2222-2222-222222222222');
+insert into public.settings (department_id, updated_by) values ('11111111-1111-1111-1111-111111111111', '33333333-3333-3333-3333-333333333333'), ('22222222-2222-2222-2222-222222222222', '55555555-5555-5555-5555-555555555555');
 
 -- =====================================================================
 -- 1. Mix validation helper
@@ -183,16 +180,18 @@ select tests.expect_fail('duplicate daily attendance rejected',
   'insert into public.attendance (user_id, department_id, date, status, updated_by) values (''44444444-4444-4444-4444-444444444444'', ''11111111-1111-1111-1111-111111111111'', date ''2000-01-01'', ''WIO'', ''44444444-4444-4444-4444-444444444444'')',
   '23505', 'attendance_user_date_uq');
 
--- 3.2 duplicate notification rejected (dedup unique constraint)
-insert into public.notification_log (department_id, recipient_id, date, notification_type)
-values ('11111111-1111-1111-1111-111111111111', '44444444-4444-4444-4444-444444444444', date '2000-01-01', 'reminder');
+-- 3.2 duplicate notification rejected (per-subscription dedup, 0011 key)
+insert into public.push_subscriptions (subscription_id, user_id, endpoint, p256dh, auth) values
+  ('b1000000-0000-0000-0000-000000000001', '44444444-4444-4444-4444-444444444444', 'https://push.fiction.example/ep-b1', 'pb1', 'ab1');
+insert into public.notification_log (department_id, recipient_id, subscription_id, date, notification_type)
+values ('11111111-1111-1111-1111-111111111111', '44444444-4444-4444-4444-444444444444', 'b1000000-0000-0000-0000-000000000001', date '2000-01-01', 'reminder');
 select tests.expect_fail('duplicate notification rejected',
-  'insert into public.notification_log (department_id, recipient_id, date, notification_type) values (''11111111-1111-1111-1111-111111111111'', ''44444444-4444-4444-4444-444444444444'', date ''2000-01-01'', ''reminder'')',
+  'insert into public.notification_log (department_id, recipient_id, subscription_id, date, notification_type) values (''11111111-1111-1111-1111-111111111111'', ''44444444-4444-4444-4444-444444444444'', ''b1000000-0000-0000-0000-000000000001'', date ''2000-01-01'', ''reminder'')',
   '23505', 'notification_log_dedup_uq');
 
--- 3.3 same recipient different type allowed
-insert into public.notification_log (department_id, recipient_id, date, notification_type)
-values ('11111111-1111-1111-1111-111111111111', '44444444-4444-4444-4444-444444444444', date '2000-01-01', 'followup');
+-- 3.3 same subscription different type allowed (per-device)
+insert into public.notification_log (department_id, recipient_id, subscription_id, date, notification_type)
+values ('11111111-1111-1111-1111-111111111111', '44444444-4444-4444-4444-444444444444', 'b1000000-0000-0000-0000-000000000001', date '2000-01-01', 'followup');
 
 -- =====================================================================
 -- 4. Cross-department isolation (FK level)
@@ -210,7 +209,7 @@ select tests.expect_fail('cross-department correction actor rejected',
 
 -- 4.3 cross-department notification recipient rejected
 select tests.expect_fail('cross-department notification recipient rejected',
-  'insert into public.notification_log (department_id, recipient_id, date, notification_type) values (''22222222-2222-2222-2222-222222222222'', ''44444444-4444-4444-4444-444444444444'', date ''2000-01-02'', ''reminder'')',
+  'insert into public.notification_log (department_id, recipient_id, subscription_id, date, notification_type) values (''22222222-2222-2222-2222-222222222222'', ''44444444-4444-4444-4444-444444444444'', ''b1000000-0000-0000-0000-000000000001'', date ''2000-01-02'', ''reminder'')',
   '23503', 'notification_log_fk_recipient');
 
 -- =====================================================================

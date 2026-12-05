@@ -1,32 +1,44 @@
--- 0004: settings (spec section 06). One row per department (1:1).
--- Schedules are local MYT wall-clock times; defaults are the illustrative
--- values from spec section 06.
+-- 0004: settings (V4 revision; spec V4 section 06). One row per department.
+-- Schedules are local MYT wall-clock times; V4 defaults 08:00 / 09:30 / 10:00.
 
 create table public.settings (
   department_id    uuid primary key
                    references public.departments (department_id) on delete restrict,
   working_days     smallint[] not null default '{1,2,3,4,5}',
   reminder_time    time not null default '08:00',
-  followup_time    time not null default '09:00',
+  followup_time    time not null default '09:30',
   summary_time     time not null default '10:00',
   reminders_enabled boolean not null default true,
+  updated_by       uuid not null,
   updated_at       timestamptz not null default now()
 );
 
--- working_days: distinct ISO weekdays 1-7, one-dimensional, no NULLs, nonempty
--- (spec section 07). Validation lives in the IMMUTABLE helper
--- hadir_working_days_valid because PostgreSQL forbids subqueries inside CHECK
--- constraints; the helper is the single source of truth used by CHECK and,
--- later, the update_settings RPC.
+-- OD-2 (admin-profile-first bootstrap): the initial settings row is inserted
+-- AFTER the first admin profile exists, so updated_by always references a
+-- real profile. Bootstrap order: departments -> first admin profile ->
+-- settings -> activate department. Departments remain inactive until
+-- provisioning and settings creation succeed (V4 section 02).
+-- The trusted provisioning RPC/Edge Function must enforce this order.
+
+-- working_days: distinct ISO weekdays 1-7, one-dimensional, no NULLs,
+-- nonempty (V4 sections 06/07). Validation lives in the IMMUTABLE
+-- hadir_internal helper (CHECK constraints cannot contain subqueries).
 alter table public.settings
   add constraint settings_working_days_valid
-  check (public.hadir_working_days_valid(working_days));
+  check (hadir_internal.working_days_valid(working_days));
 
--- Schedule ordering: reminder < followup < summary (spec section 07).
--- NOTE: 09:00 follow-up per Requirements v3 (frontend mock used 09:30 —
--- documented in docs/API_CONTRACT.md; spec is provisional source of truth).
+-- Schedule ordering: reminder < followup < summary (V4 section 06).
 alter table public.settings
   add constraint settings_schedule_order
   check (reminder_time < followup_time and followup_time < summary_time);
 
-comment on table public.settings is 'Department schedules for automated reminders. 1:1 with departments. MYT wall-clock times.';
+-- updated_by: same-department actor integrity (V4 section 06). Composite FK
+-- (updated_by, department_id) -> profiles(user_id, department_id) ensures the
+-- actor is a member of the department the settings belong to.
+alter table public.settings
+  add constraint settings_fk_updated_by
+    foreign key (updated_by, department_id)
+    references public.profiles (user_id, department_id)
+    on delete restrict;
+
+comment on table public.settings is 'Department schedules for Web Push reminders. 1:1 with departments. MYT wall-clock times. Bootstrap: admin profile first (OD-2).';

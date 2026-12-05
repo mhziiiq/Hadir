@@ -1,7 +1,7 @@
 -- HADIR Phase 1C RLS security acceptance tests.
 -- Fictional fixtures only. Runs in ONE transaction, rolled back at the end.
 -- NOT executed against any database yet.
--- Prerequisites: migrations 0001-0008 applied.
+-- Prerequisites: migrations 0001-0016 applied (V4 schema; revised in Phase 1E.7).
 --
 -- Role simulation: the script runs as postgres (owner) to load fixtures, then
 -- switches to `authenticated`/`anon` via SET LOCAL ROLE with a simulated JWT
@@ -111,22 +111,18 @@ values
   ('13131313-1313-1313-1313-131313131313'),  -- Gopal (LEGF employee)
   ('14141414-1414-1414-1414-141414141414');  -- Hafiz (no profile)
 
-insert into public.profiles (user_id, department_id, name, email, role, is_active, deactivated_at)
+insert into public.profiles (user_id, department_id, name, provider_email, role, is_active, activated_at, deactivated_at)
 values
-  ('33333333-3333-3333-3333-333333333333', '11111111-1111-1111-1111-111111111111', 'Amir Hassan',  'amir.fiction@hadir.example',   'admin',    true,  null),
-  ('77777777-7777-7777-7777-777777777777', '11111111-1111-1111-1111-111111111111', 'Nadia Fiction','nadia.fiction@hadir.example', 'admin',    true,  null),
-  ('44444444-4444-4444-4444-444444444444', '11111111-1111-1111-1111-111111111111', 'Aisyah Rahman','aisyah.fiction@hadir.example','employee', true,  null),
-  ('88888888-8888-8888-8888-888888888888', '11111111-1111-1111-1111-111111111111', 'Daniel Fiction','daniel.fiction@hadir.example','employee',true,  null),
-  ('12121212-1212-1212-1212-121212121212', '11111111-1111-1111-1111-111111111111', 'Farah Fiction','farah.fiction@hadir.example', 'employee', false, now()),
-  ('55555555-5555-5555-5555-555555555555', '22222222-2222-2222-2222-222222222222', 'Balan Fiction','balan.fiction@hadir.example', 'admin',    true,  null),
-  ('66666666-6666-6666-6666-666666666666', '22222222-2222-2222-2222-222222222222', 'Chong Mei',    'chong.fiction@hadir.example', 'employee', true,  null),
-  ('13131313-1313-1313-1313-131313131313', '99999999-9999-9999-9999-999999999999', 'Gopal Fiction','gopal.fiction@hadir.example', 'employee', true,  null);
+  ('33333333-3333-3333-3333-333333333333', '11111111-1111-1111-1111-111111111111', 'Amir Hassan',  '33333333-3333-3333-3333-333333333333@internal.hadir.example', 'admin',    true,  now(), null),
+  ('77777777-7777-7777-7777-777777777777', '11111111-1111-1111-1111-111111111111', 'Nadia Fiction','77777777-7777-7777-7777-777777777777@internal.hadir.example', 'admin',    true,  now(), null),
+  ('44444444-4444-4444-4444-444444444444', '11111111-1111-1111-1111-111111111111', 'Aisyah Rahman','44444444-4444-4444-4444-444444444444@internal.hadir.example', 'employee', true,  now(), null),
+  ('88888888-8888-8888-8888-888888888888', '11111111-1111-1111-1111-111111111111', 'Daniel Fiction','88888888-8888-8888-8888-888888888888@internal.hadir.example', 'employee', true,  now(), null),
+  ('12121212-1212-1212-1212-121212121212', '11111111-1111-1111-1111-111111111111', 'Farah Fiction','12121212-1212-1212-1212-121212121212@internal.hadir.example', 'employee', false, now(), now()),
+  ('55555555-5555-5555-5555-555555555555', '22222222-2222-2222-2222-222222222222', 'Balan Fiction','55555555-5555-5555-5555-555555555555@internal.hadir.example', 'admin',    true,  now(), null),
+  ('66666666-6666-6666-6666-666666666666', '22222222-2222-2222-2222-222222222222', 'Chong Mei',    '66666666-6666-6666-6666-666666666666@internal.hadir.example', 'employee', true,  now(), null),
+  ('13131313-1313-1313-1313-131313131313', '99999999-9999-9999-9999-999999999999', 'Gopal Fiction','13131313-1313-1313-1313-131313131313@internal.hadir.example', 'employee', true,  now(), null);
 
-insert into public.settings (department_id)
-values
-  ('11111111-1111-1111-1111-111111111111'),
-  ('22222222-2222-2222-2222-222222222222'),
-  ('99999999-9999-9999-9999-999999999999');
+insert into public.settings (department_id, updated_by) values ('11111111-1111-1111-1111-111111111111', '33333333-3333-3333-3333-333333333333'), ('22222222-2222-2222-2222-222222222222', '55555555-5555-5555-5555-555555555555'), ('99999999-9999-9999-9999-999999999999', '13131313-1313-1313-1313-131313131313');
 
 insert into public.attendance (user_id, department_id, date, status, updated_by)
 values
@@ -165,20 +161,19 @@ select tests.expect('employee cannot see other department settings',
   (select count(*) from public.settings where department_id = '22222222-2222-2222-2222-222222222222') = 0);
 
 -- 1.6 departments: sees only active departments (DQSF, FINF), not LEGF
-select tests.expect('employee sees active departments only',
-  (select count(*) from public.departments) = 2);
+select tests.expect('employee sees OWN department only (OD-4)', (select count(*) from public.departments) = 1);
 
 -- 1.7 RLS helper functions callable without recursion errors
 select tests.expect('helper current_department_id works (no recursion)',
-  public.hadir_current_department_id() = '11111111-1111-1111-1111-111111111111');
+  hadir_internal.hadir_current_department_id() = '11111111-1111-1111-1111-111111111111');
 select tests.expect('helper current_role works',
-  public.hadir_current_role() = 'employee');
+  hadir_internal.hadir_current_role() = 'employee');
 select tests.expect('helper is_active_profile works',
-  public.hadir_is_active_profile() is true);
+  hadir_internal.hadir_is_active_profile() is true);
 select tests.expect('helper is_active_department works',
-  public.hadir_is_active_department() is true);
+  hadir_internal.hadir_is_active_department() is true);
 select tests.expect('helper is_active_admin false for employee',
-  public.hadir_is_active_admin() is false);
+  hadir_internal.hadir_is_active_admin() is false);
 
 -- =====================================================================
 -- 2. Employee role escalation and mutation attempts (42501)
@@ -237,8 +232,7 @@ select tests.expect('admin cannot see other department profiles',
   (select count(*) from public.profiles where department_id = '22222222-2222-2222-2222-222222222222') = 0);
 
 -- 4.3 sees own-department attendance (2 rows); denied FINF attendance (0 rows)
-select tests.expect('admin sees own department attendance',
-  (select count(*) from public.attendance) = 2);
+select tests.expect('admin raw attendance = OWN rows only (CRITICAL fix)', (select count(*) from public.attendance) = 0);
 select tests.expect('admin cannot see other department attendance',
   (select count(*) from public.attendance where department_id = '22222222-2222-2222-2222-222222222222') = 0);
 
@@ -267,8 +261,7 @@ select tests.expect_fail('admin UPDATE profiles department transfer denied',
 select tests.become('77777777-7777-7777-7777-777777777777');
 select tests.expect('second admin sees identical department profiles',
   (select count(*) from public.profiles) = 5);
-select tests.expect('second admin sees identical department attendance',
-  (select count(*) from public.attendance) = 2);
+select tests.expect('second admin raw attendance = own rows only', (select count(*) from public.attendance) = 0);
 select tests.expect('second admin sees identical settings',
   (select count(*) from public.settings) = 1);
 
@@ -279,8 +272,7 @@ select tests.expect('second admin sees identical settings',
 select tests.become('55555555-5555-5555-5555-555555555555');
 select tests.expect('FINF admin sees only FINF profiles',
   (select count(*) from public.profiles) = 2);
-select tests.expect('FINF admin sees only FINF attendance',
-  (select count(*) from public.attendance) = 1);
+select tests.expect('FINF admin raw attendance = own rows only', (select count(*) from public.attendance) = 1);
 select tests.expect_fail('FINF admin UPDATE on DQSF attendance denied',
   'update public.attendance set status = ''MC'' where department_id = ''11111111-1111-1111-1111-111111111111''',
   '42501');
@@ -313,7 +305,7 @@ select tests.expect('inactive department member: no settings rows',
 select tests.expect('inactive department member: no attendance rows',
   (select count(*) from public.attendance) = 0);
 select tests.expect('helper is_active_department false for LEGF member',
-  public.hadir_is_active_department() is false);
+  hadir_internal.hadir_is_active_department() is false);
 
 -- =====================================================================
 -- 9. Authenticated user WITHOUT a profile: Hafiz

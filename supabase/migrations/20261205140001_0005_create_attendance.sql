@@ -50,7 +50,7 @@ alter table public.attendance
 alter table public.attendance
   add constraint attendance_mix_status_valid
   check (
-    (status = 'Mix' and public.hadir_mix_valid(mix_status))
+    (status = 'Mix' and hadir_internal.mix_valid(mix_status))
     or (status <> 'Mix' and cardinality(mix_status) = 0)
   );
 

@@ -1,5 +1,5 @@
 -- 0008: Row-Level Security policies and explicit privileges.
--- Source: Hadir_System_Requirements_v3.pdf section 08.
+-- Source: Hadir_Database_Backend_Requirements_V4.pdf section 08 (interim: full V4 policy redesign deferred to Phase 1E.5).
 --
 -- Design principles:
 --   * auth.uid() is the ONLY trusted identity source. Client-supplied
@@ -20,7 +20,7 @@
 -- =====================================================================
 
 -- Resolves the current authenticated user id (trusted identity source).
-create or replace function public.hadir_auth_uid()
+create or replace function hadir_internal.hadir_auth_uid()
 returns uuid
 language sql
 stable
@@ -31,7 +31,7 @@ as $$
 $$;
 
 -- Resolves the caller's department (NULL for anonymous/no profile/inactive).
-create or replace function public.hadir_current_department_id()
+create or replace function hadir_internal.hadir_current_department_id()
 returns uuid
 language sql
 stable
@@ -45,7 +45,7 @@ as $$
 $$;
 
 -- Resolves the caller's application role (NULL if not an active member).
-create or replace function public.hadir_current_role()
+create or replace function hadir_internal.hadir_current_role()
 returns text
 language sql
 stable
@@ -59,7 +59,7 @@ as $$
 $$;
 
 -- Active profile status of the caller.
-create or replace function public.hadir_is_active_profile()
+create or replace function hadir_internal.hadir_is_active_profile()
 returns boolean
 language sql
 stable
@@ -75,7 +75,7 @@ as $$
 $$;
 
 -- Active department status of the caller's department.
-create or replace function public.hadir_is_active_department()
+create or replace function hadir_internal.hadir_is_active_department()
 returns boolean
 language sql
 stable
@@ -93,7 +93,7 @@ as $$
 $$;
 
 -- Active administrator (role admin, active profile AND active department).
-create or replace function public.hadir_is_active_admin()
+create or replace function hadir_internal.hadir_is_active_admin()
 returns boolean
 language sql
 stable
@@ -113,19 +113,19 @@ $$;
 
 -- EXECUTE grants: authenticated only. PUBLIC is revoked (PostgreSQL grants
 -- PUBLIC execute on functions by default). anon gets nothing.
-revoke all on function public.hadir_auth_uid()                 from public;
-revoke all on function public.hadir_current_department_id()   from public;
-revoke all on function public.hadir_current_role()            from public;
-revoke all on function public.hadir_is_active_profile()       from public;
-revoke all on function public.hadir_is_active_department()    from public;
-revoke all on function public.hadir_is_active_admin()         from public;
+revoke all on function hadir_internal.hadir_auth_uid()                 from public;
+revoke all on function hadir_internal.hadir_current_department_id()   from public;
+revoke all on function hadir_internal.hadir_current_role()            from public;
+revoke all on function hadir_internal.hadir_is_active_profile()       from public;
+revoke all on function hadir_internal.hadir_is_active_department()    from public;
+revoke all on function hadir_internal.hadir_is_active_admin()         from public;
 
-grant execute on function public.hadir_auth_uid()               to authenticated;
-grant execute on function public.hadir_current_department_id()  to authenticated;
-grant execute on function public.hadir_current_role()           to authenticated;
-grant execute on function public.hadir_is_active_profile()      to authenticated;
-grant execute on function public.hadir_is_active_department()   to authenticated;
-grant execute on function public.hadir_is_active_admin()        to authenticated;
+grant execute on function hadir_internal.hadir_auth_uid()               to authenticated;
+grant execute on function hadir_internal.hadir_current_department_id()  to authenticated;
+grant execute on function hadir_internal.hadir_current_role()           to authenticated;
+grant execute on function hadir_internal.hadir_is_active_profile()      to authenticated;
+grant execute on function hadir_internal.hadir_is_active_department()   to authenticated;
+grant execute on function hadir_internal.hadir_is_active_admin()        to authenticated;
 
 -- =====================================================================
 -- Policy matrix (spec section 08)
@@ -138,7 +138,7 @@ create policy departments_select_active_members
   on public.departments
   for select
   to authenticated
-  using (public.hadir_is_active_department());
+  using (hadir_internal.hadir_is_active_department());
 
 -- profiles: (a) own profile for active members; (b) all profiles of the
 -- caller's department (INCLUDING inactive members, needed for administration)
@@ -148,15 +148,15 @@ create policy profiles_select_self
   on public.profiles
   for select
   to authenticated
-  using (user_id = auth.uid() and public.hadir_is_active_profile());
+  using (user_id = auth.uid() and hadir_internal.hadir_is_active_profile());
 
 create policy profiles_select_dept_admin
   on public.profiles
   for select
   to authenticated
   using (
-    public.hadir_is_active_admin()
-    and department_id = public.hadir_current_department_id()
+    hadir_internal.hadir_is_active_admin()
+    and department_id = hadir_internal.hadir_current_department_id()
   );
 
 -- attendance: (a) own records for active members of active departments;
@@ -168,7 +168,7 @@ create policy attendance_select_self
   to authenticated
   using (
     user_id = auth.uid()
-    and public.hadir_is_active_department()
+    and hadir_internal.hadir_is_active_department()
   );
 
 create policy attendance_select_dept_admin
@@ -176,8 +176,8 @@ create policy attendance_select_dept_admin
   for select
   to authenticated
   using (
-    public.hadir_is_active_admin()
-    and department_id = public.hadir_current_department_id()
+    hadir_internal.hadir_is_active_admin()
+    and department_id = hadir_internal.hadir_current_department_id()
   );
 
 -- settings: read own department's settings for active members of active
@@ -188,8 +188,8 @@ create policy settings_select_own_department
   for select
   to authenticated
   using (
-    department_id = public.hadir_current_department_id()
-    and public.hadir_is_active_department()
+    department_id = hadir_internal.hadir_current_department_id()
+    and hadir_internal.hadir_is_active_department()
   );
 
 -- notification_log: NO policies. RLS deny-by-default plus zero table
