@@ -1,7 +1,19 @@
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 html {
   -webkit-tap-highlight-color: transparent;
+}
+
+/* Bottom navigation focus styling */
+.bottom-nav-link:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.bottom-nav-link:focus-visible {
+  outline: 2px solid #0d9488;
+  outline-offset: -3px;
+  border-radius: 8px;
 }

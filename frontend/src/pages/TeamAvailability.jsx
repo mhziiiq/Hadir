@@ -11,6 +11,7 @@ const STATUS_STYLES = {
   WFH: 'bg-blue-50 text-blue-700',
   Mix: 'bg-violet-50 text-violet-700',
   'On Leave': 'bg-amber-50 text-amber-700',
+  MC: 'bg-red-50 text-red-700',
   Pending: 'bg-slate-100 text-slate-500',
 }
 
@@ -21,13 +22,12 @@ const FILTERS = [
   'WFH',
   'Mix',
   'On Leave',
+  'MC',
   'Pending',
 ]
 
 function visibleStatus(member) {
-  return member.status === 'MC'
-    ? 'On Leave'
-    : member.status
+  return member.status
 }
 
 function getDescription(member) {
@@ -53,8 +53,10 @@ function getDescription(member) {
     }
 
     case 'On Leave':
-    case 'MC':
-      return 'Unavailable'
+  return 'On Leave'
+
+case 'MC':
+  return 'Medical Leave'
 
     case 'Pending':
       return 'Not submitted yet'

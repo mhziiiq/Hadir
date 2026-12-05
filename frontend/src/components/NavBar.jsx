@@ -1,5 +1,6 @@
 
-import { NavLink, Outlet } from 'react-router-dom'
+import { useEffect } from 'react'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import {
   House,
@@ -23,13 +24,21 @@ const ADMIN_TABS = [
 
 export default function NavBar() {
   const { isAdmin } = useAuth()
+  const { pathname } = useLocation()
   const tabs = isAdmin ? ADMIN_TABS : SHARED_TABS
+
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [pathname])
 
   return (
     <div className="min-h-dvh flex flex-col">
       <Outlet />
 
-      <nav className="fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 z-20 pb-[env(safe-area-inset-bottom)]">
+      <nav
+        aria-label="Main navigation"
+        className="fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 z-20 pb-[env(safe-area-inset-bottom)]"
+      >
         <div className="max-w-md mx-auto flex">
           {tabs.map((tab) => {
             const Icon = tab.icon
@@ -40,12 +49,12 @@ export default function NavBar() {
                 to={tab.to}
                 end={tab.to === '/'}
                 className={({ isActive }) =>
-                  `flex-1 flex flex-col items-center
-                  justify-center gap-1 py-3
+                  `bottom-nav-link flex-1 flex flex-col
+                  items-center justify-center gap-1 py-3
                   text-[11px] font-medium transition-colors ${
                     isActive
                       ? 'text-teal-600'
-                      : 'text-slate-400 hover:text-slate-600'
+                      : 'text-slate-500 hover:text-slate-600'
                   }`
                 }
               >
@@ -57,7 +66,10 @@ export default function NavBar() {
         </div>
       </nav>
 
-      <div className="h-20 shrink-0" />
+      <div
+        aria-hidden="true"
+        className="h-[calc(5rem+env(safe-area-inset-bottom))] shrink-0"
+      />
     </div>
   )
 }
