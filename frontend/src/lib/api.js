@@ -7,6 +7,9 @@ const USERS_KEY = 'hadir_users'
 const ATTENDANCE_KEY = 'hadir_attendance'
 const SETTINGS_KEY = 'hadir_settings'
 const SESSION_KEY = 'hadir_session'
+const ACTIVATION_KEY = 'hadir_activation_codes'
+
+const ACTIVATION_VALIDITY = 24 * 60 * 60 * 1000
 
 // Status model from the UI concept: Pending is system-derived, never selectable.
 export const WORK_STATUSES = ['WIO', 'WOO', 'WFH']
@@ -120,9 +123,22 @@ export function requestMagicLink(email) {
 
 export function getSession() {
   const session = read(SESSION_KEY, null)
+
   if (!session) return null
-  if (Date.now() - new Date(session.issued_at).getTime() > 7 * 86400 * 1000) return null
-  return read(USERS_KEY, []).find((u) => u.user_id === session.user_id) || null
+
+  if (
+    Date.now() -
+      new Date(session.issued_at).getTime() >
+    7 * 86400 * 1000
+  ) {
+    return null
+  }
+
+  return read(USERS_KEY, []).find(
+    (u) =>
+      u.user_id === session.user_id &&
+      u.active !== false
+  ) || null
 }
 
 export function signOut() {
@@ -176,14 +192,38 @@ export function getUsers(department) {
   return read(USERS_KEY, []).filter((u) => !department || u.department === department)
 }
 
-export function addMember({ name, email, role = 'employee', department }) {
+export function addMember({
+  name,
+  email,
+  role = 'employee',
+  department,
+}) {
   const users = read(USERS_KEY, [])
-  if (users.some((u) => u.email.toLowerCase() === email.toLowerCase())) {
-    throw new Error('A member with this email already exists.')
+
+  if (
+    users.some(
+      (u) => u.email.toLowerCase() === email.toLowerCase()
+    )
+  ) {
+    throw new Error(
+      'A member with this email already exists.'
+    )
   }
-  const user = { user_id: 'u' + Date.now(), name, email, role, department, active: true }
+
+  const user = {
+    user_id: 'u' + crypto.randomUUID(),
+    name,
+    email,
+    role,
+    department,
+    active: true,
+    activated: false,
+    activated_at: null,
+  }
+
   users.push(user)
   write(USERS_KEY, users)
+
   return user
 }
 
@@ -196,7 +236,158 @@ export function updateMember(userId, patch) {
 }
 
 export function deactivateMember(userId) {
+  requireActivationAdmin(userId)
+
   updateMember(userId, { active: false })
+
+  const records = read(ACTIVATION_KEY, [])
+
+  write(
+    ACTIVATION_KEY,
+    records.filter(
+      (record) => record.user_id !== userId
+    )
+  )
+}
+
+// ---- Activation codes (mock only) ----
+
+function createActivationCode(name) {
+  const words = name
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z\s]/g, '')
+    .split(/\s+/)
+    .filter(Boolean)
+
+  const prefix = (
+    words.length >= 2
+      ? words[0][0] + words[1][0]
+      : (words[0] || '').slice(0, 2)
+  ).padEnd(2, 'X')
+
+  const values = crypto.getRandomValues(
+    new Uint32Array(1)
+  )
+
+  const numbers = String(
+    values[0] % 10000
+  ).padStart(4, '0')
+
+  return `${prefix}${numbers}`
+}
+
+function requireActivationAdmin(userId) {
+  const admin = getSession()
+
+  if (
+    !admin ||
+    admin.role !== 'admin' ||
+    admin.active === false
+  ) {
+    throw new Error('Administrator access required.')
+  }
+
+  const member = read(USERS_KEY, []).find(
+    (u) => u.user_id === userId
+  )
+
+  if (
+    !member ||
+    member.active === false ||
+    member.role !== 'employee' ||
+    member.department !== admin.department
+  ) {
+    throw new Error('You cannot manage this account.')
+  }
+
+  return member
+}
+
+export function getActivationStatus(userId) {
+  const member = requireActivationAdmin(userId)
+
+  const activation = read(ACTIVATION_KEY, []).find(
+    (record) => record.user_id === userId
+  )
+
+  if (activation && !activation.used_at) {
+    const expired =
+      Date.now() >=
+      new Date(activation.expires_at).getTime()
+
+    return {
+      status: expired ? 'expired' : 'pending',
+      expires_at: activation.expires_at,
+    }
+  }
+
+  const isDemoAccount = DEFAULT_USERS.some(
+    (u) => u.user_id === member.user_id
+  )
+
+  if (
+    member.activated === true ||
+    (member.activated === undefined && isDemoAccount)
+  ) {
+    return {
+      status: 'activated',
+      activated_at: member.activated_at || null,
+    }
+  }
+
+  return {
+    status: 'not_activated',
+  }
+}
+
+export function generateActivationCode(userId) {
+  const member = requireActivationAdmin(userId)
+
+  const records = read(ACTIVATION_KEY, [])
+
+  let code
+  let attempts = 0
+
+  do {
+    code = createActivationCode(member.name)
+    attempts += 1
+
+    if (attempts > 1000) {
+      throw new Error(
+        'Unable to generate a unique code. Try again.'
+      )
+    }
+  } while (
+    records.some((record) => record.code === code)
+  )
+
+  const now = new Date()
+
+  const activation = {
+    activation_id: crypto.randomUUID(),
+    user_id: member.user_id,
+    department: member.department,
+    code,
+    created_at: now.toISOString(),
+    expires_at: new Date(
+      now.getTime() + ACTIVATION_VALIDITY
+    ).toISOString(),
+    used_at: null,
+  }
+
+  const updatedRecords = records.filter(
+    (record) => record.user_id !== userId
+  )
+
+  updatedRecords.push(activation)
+
+  write(ACTIVATION_KEY, updatedRecords)
+
+  return {
+    code: activation.code,
+    expires_at: activation.expires_at,
+  }
 }
 
 // ---- Settings ----
