@@ -26,3 +26,9 @@ supabase/poc/auth-v4/node_modules/
 supabase/poc/auth-v4/.poc-uuids.json
 supabase/poc/auth-v4/.deact-token.tmp
 supabase/poc/auth-v4/.identity-map.json
+
+# Phase 2A runtime-generated test artifacts
+supabase/poc/auth-v4/*.log
+supabase/tests/phase2a_taskB_fixtures.sql
+supabase/tests/phase2a_taskB_cleanup.sql
+supabase/tests/phase2a_deactivate.sql
