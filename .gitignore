@@ -35,3 +35,6 @@ supabase/tests/phase2a_deactivate.sql
 # Additional environment file protection
 .env.*
 !.env.example
+
+# Vercel local configuration
+.vercel/
