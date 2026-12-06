@@ -119,7 +119,6 @@ function AttendanceForm() {
   const [amStatus, setAmStatus] = useState('')
   const [pmStatus, setPmStatus] = useState('')
 
-  const [confirmedMix, setConfirmedMix] = useState(null)
 
   const [leaveType, setLeaveType] = useState('')
   const [editing, setEditing] = useState(false)
@@ -155,7 +154,6 @@ function AttendanceForm() {
     setError('')
     setRecord(null)
     setEditing(false)
-    setConfirmedMix(null)
     setAmStatus('')
     setPmStatus('')
 
@@ -204,14 +202,7 @@ function AttendanceForm() {
           : [...WORK_MODES, 'MC'].includes(selected)
     )
 
-  const hasConfirmedMix =
-    record?.status === 'Mix' &&
-    confirmedMix !== null &&
-    confirmedMix.date === record.date &&
-    confirmedMix.updated_at === record.updated_at &&
-    record.mix_status?.length === 2 &&
-    confirmedMix.am === record.mix_status[0] &&
-    confirmedMix.pm === record.mix_status[1]
+  const hasConfirmedMix = api.isVerifiedMix(record)
 
   async function submit() {
     if (!canSubmit || lock.current) return
@@ -248,7 +239,6 @@ function AttendanceForm() {
 
       setRecord(saved)
       setEditing(false)
-      setConfirmedMix(null)
 
       if (selected === 'Mix') {
         const orderPreserved =
@@ -264,12 +254,11 @@ function AttendanceForm() {
           return
         }
 
-        setConfirmedMix({
-          date: saved.date,
-          updated_at: saved.updated_at,
-          am: amStatus,
-          pm: pmStatus,
-        })
+        if (!api.isVerifiedMix(saved)) {
+          show('Attendance saved. Refresh to confirm AM/PM.')
+          return
+        }
+
       }
 
       show(
@@ -431,9 +420,9 @@ function AttendanceForm() {
                     <p className="mt-2 text-xs
                       text-slate-500">
 
-                      AM/PM assignment is not yet verified
-                      for this record. Update your work
-                      status to specify both sessions.
+                      AM/PM assignment is not verified for this record.
+                      Refresh to check saved periods, or update your
+                      work status to specify both sessions.
 
                     </p>
                   </div>
@@ -667,3 +656,4 @@ function AttendanceForm() {
     </div>
   )
 }
+

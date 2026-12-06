@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -6,6 +5,8 @@ import {
   Users,
   ChevronRight,
   RefreshCw,
+  Sunrise,
+  Sunset,
 } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 import * as attendanceApi from '../lib/attendanceService'
@@ -215,9 +216,11 @@ function HomeContent() {
   const personalStatus =
     record?.status || 'Not submitted'
 
+  const personalPeriods = attendanceApi.getMixPeriods(record)
+
   const personalDetail =
     record?.status === 'Mix'
-      ? (record.mix_status || []).join(' + ')
+      ? attendanceApi.getMixDescription(record)
       : record?.status === 'On Leave'
         ? record.leave_type || ''
         : ''
@@ -227,7 +230,7 @@ function HomeContent() {
 
       <AppHeader
         title={`${greeting}, ${user.name.split(' ')[0]}!`}
-        subtitle={`${dateLabel} · ${departmentName}`}
+        subtitle={`${dateLabel} Â· ${departmentName}`}
       />
 
       <div className="max-w-md mx-auto px-4 pt-4 space-y-4">
@@ -301,7 +304,7 @@ function HomeContent() {
                     {personalStatus}
                   </p>
 
-                  {personalDetail && (
+                  {personalDetail && !personalPeriods && (
                     <p className="text-sm text-slate-600 mt-1 break-words">
                       {personalDetail}
                     </p>
@@ -321,6 +324,23 @@ function HomeContent() {
                 />
 
               </div>
+
+              {personalPeriods && (
+                <div className="grid grid-cols-2 gap-3 mb-4">
+                  {[
+                    ['AM - Morning', personalPeriods.am, Sunrise],
+                    ['PM - Afternoon', personalPeriods.pm, Sunset],
+                  ].map(([label, mode, Icon]) => (
+                    <div key={label} className="min-w-0 rounded-xl bg-slate-50 p-3">
+                      <div className="flex items-center gap-2">
+                        <Icon size={16} className="text-amber-600 shrink-0" />
+                        <p className="text-xs text-slate-500">{label}</p>
+                      </div>
+                      <p className="mt-2 text-lg font-bold text-slate-800">{mode}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               <Link
                 to="/attendance"

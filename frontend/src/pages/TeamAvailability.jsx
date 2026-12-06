@@ -6,6 +6,7 @@ import { malaysiaToday } from '../lib/attendanceService'
 import {
   getDaySummary,
   getSharedDescription,
+  getSharedMixPeriods,
   SHARED_STATUSES,
 } from '../lib/departmentAttendanceService'
 import AppHeader from '../components/AppHeader'
@@ -375,10 +376,9 @@ function TeamContent() {
                   <div
                     key={member.user_id}
                     className={`flex items-center gap-3
-                      bg-white rounded-xl p-3 shadow-sm ${
-                        isMe
-                          ? 'ring-1 ring-teal-200'
-                          : ''
+                      bg-white rounded-xl p-3 shadow-sm ${isMe
+                        ? 'ring-1 ring-teal-200'
+                        : ''
                       }`}
                   >
                     {/* Avatar */}
@@ -412,12 +412,34 @@ function TeamContent() {
 
                       </p>
 
-                      <p className="text-xs text-slate-500
-                        mt-1 break-words">
 
-                        {getSharedDescription(member)}
+                      {getSharedMixPeriods(member) ? (
+                        <div className="grid grid-cols-2 gap-1.5 mt-2">
+                          {['am', 'pm'].map((period) => (
+                            <div
+                              key={period}
+                              className="min-w-0 rounded-lg
+          bg-slate-50 px-2 py-1.5"
+                            >
+                              <p className="text-[10px] font-medium
+          text-slate-400">
+                                {period.toUpperCase()}
+                              </p>
 
-                      </p>
+                              <p className="text-xs font-semibold
+          text-slate-700 break-words">
+                                {getSharedMixPeriods(member)[period]}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-slate-500
+    mt-1 break-words">
+                          {getSharedDescription(member)}
+                        </p>
+                      )}
+
 
                     </div>
 
@@ -426,9 +448,8 @@ function TeamContent() {
                     <span
                       className={`shrink-0 rounded-lg
                         px-2.5 py-1.5 text-xs font-medium
-                        ${
-                          STATUS_STYLES[status] ||
-                          'bg-slate-100 text-slate-500'
+                        ${STATUS_STYLES[status] ||
+                        'bg-slate-100 text-slate-500'
                         }`}
                     >
                       {status}

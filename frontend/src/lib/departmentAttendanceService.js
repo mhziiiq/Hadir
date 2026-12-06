@@ -3,6 +3,11 @@ import { supabase } from './supabase'
 
 const WORK_MODES = ['WIO', 'WOO', 'WFH']
 
+const SHARED_MIX_MODES = [
+  ...WORK_MODES,
+  'On Leave',
+]
+
 export const SHARED_STATUSES = [
   'WIO',
   'WOO',
@@ -23,6 +28,23 @@ function checkError(error) {
 
   throw new Error(
     'Unable to load department attendance. Please retry.'
+  )
+}
+
+// Accept only privacy-safe, explicitly ordered periods.
+// Never infer AM/PM from legacy work_modes.
+
+function isValidSharedMix(periods) {
+  return (
+    Array.isArray(periods) &&
+    periods.length === 2 &&
+    new Set(periods).size === 2 &&
+    periods.every((mode) =>
+      SHARED_MIX_MODES.includes(mode)
+    ) &&
+    periods.some((mode) =>
+      WORK_MODES.includes(mode)
+    )
   )
 }
 
@@ -53,6 +75,12 @@ function normaliseMember(row) {
         )
       : 0
 
+  const mixPeriods =
+    status === 'Mix' &&
+    isValidSharedMix(row.mix_periods)
+      ? [...row.mix_periods]
+      : null
+
   return {
     user_id: row.user_id,
     name: row.name,
@@ -60,6 +88,23 @@ function normaliseMember(row) {
     responded: row.responded === true,
     work_modes: workModes,
     masked_leave_components: maskedLeaveComponents,
+    mix_periods: mixPeriods,
+  }
+}
+
+// Extract verified, masked AM/PM values.
+
+export function getSharedMixPeriods(member) {
+  if (
+    member?.status !== 'Mix' ||
+    !isValidSharedMix(member.mix_periods)
+  ) {
+    return null
+  }
+
+  return {
+    am: member.mix_periods[0],
+    pm: member.mix_periods[1],
   }
 }
 
@@ -154,7 +199,17 @@ export function getSharedDescription(member) {
       return 'Working from Home'
 
     case 'Mix': {
-      const modes = [...(member.work_modes || [])]
+      const periods = getSharedMixPeriods(member)
+
+      if (periods) {
+        return `AM: ${periods.am} · PM: ${periods.pm}`
+      }
+
+      // Legacy Mix fallback.
+      // No AM/PM labels are assigned.
+
+      const modes = (member.work_modes || [])
+        .filter((mode) => WORK_MODES.includes(mode))
 
       if (member.masked_leave_components > 0) {
         modes.push('On Leave')

@@ -77,10 +77,9 @@ function TabSelector({ options, value, onChange }) {
           aria-pressed={value === key}
           onClick={() => onChange(key)}
           className={`flex-1 rounded-lg py-3
-            text-sm font-semibold transition-colors ${
-              value === key
-                ? 'bg-white text-teal-700 shadow-sm'
-                : 'text-slate-500'
+            text-sm font-semibold transition-colors ${value === key
+              ? 'bg-white text-teal-700 shadow-sm'
+              : 'text-slate-500'
             }`}
         >
           {label}
@@ -257,14 +256,18 @@ function PersonalHistory({
 
               </p>
 
+
               {record.status === 'Mix' && (
                 <p className="text-[11px]
-                  text-slate-400 mt-1">
+    text-slate-400 mt-1">
 
-                  Saved combination
+                  {api.isPersonalMixVerified(record)
+                    ? 'AM/PM arrangement'
+                    : 'Saved combination'}
 
                 </p>
               )}
+
 
             </div>
 
@@ -768,10 +771,10 @@ function HistoryContent() {
         const data = personal
           ? await api.getPersonalHistory(from, to)
           : await api.getDepartmentHistory(
-              from,
-              to,
-              'daily'
-            )
+            from,
+            to,
+            'daily'
+          )
 
         if (!active) return
 
@@ -977,7 +980,7 @@ function HistoryContent() {
                 onChange={(e) =>
                   setDate(
                     e.target.value &&
-                    e.target.value <= today
+                      e.target.value <= today
                       ? e.target.value
                       : today
                   )
