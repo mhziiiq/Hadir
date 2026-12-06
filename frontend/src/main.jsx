@@ -24,6 +24,7 @@ import IntegrationProfile from './pages/IntegrationProfile'
 import EmployeeAttendance from './pages/EmployeeAttendance'
 import Manage from './pages/Manage'
 import Team from './pages/Team'
+import Settings from './pages/Settings'
 
 import './index.css'
 import './lib/pwa'
@@ -125,6 +126,15 @@ ReactDOM.createRoot(
               element={
                 <RequireAdmin>
                   <AccountTeam />
+                </RequireAdmin>
+              }
+            />
+
+            <Route
+              path="manage/settings"
+              element={
+                <RequireAdmin>
+                  <Settings />
                 </RequireAdmin>
               }
             />

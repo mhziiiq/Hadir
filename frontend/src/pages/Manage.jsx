@@ -20,7 +20,6 @@ export default function Manage() {
       description: 'Configure reminders and working days',
       icon: Settings,
       to: '/manage/settings',
-      disabled: true,
     },
   ]
 
