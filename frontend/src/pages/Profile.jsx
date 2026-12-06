@@ -1,15 +1,10 @@
 
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useState, useRef } from 'react'
 import {
   UserRound,
   Building2,
   ShieldCheck,
-  Bell,
-  Info,
-  Smartphone,
   LogOut,
-  X,
 } from 'lucide-react'
 
 import { useAuth } from '../lib/auth'
@@ -17,36 +12,25 @@ import AppHeader from '../components/AppHeader'
 import NotificationPreferences from '../components/NotificationPreferences'
 import InstallationPreferences from '../components/InstallationPreferences'
 
-const DEPARTMENT_NAMES = {
-  DQS: 'Data Quality & Standards',
-}
+export default function IntegrationProfile() {
+  const { user } = useAuth()
 
-function InfoRow({ icon: Icon, label, value }) {
+  if (!user) return null
+
   return (
-    <div className="flex items-center gap-3 py-3">
-      <div className="w-10 h-10 shrink-0 rounded-xl
-        bg-teal-50 flex items-center justify-center">
-        <Icon size={20} className="text-teal-600" />
-      </div>
-
-      <div className="flex-1 min-w-0">
-        <p className="text-xs text-slate-500">
-          {label}
-        </p>
-        <p className="text-sm font-medium
-          text-slate-800 mt-0.5 break-words">
-          {value}
-        </p>
-      </div>
-    </div>
+    <ProfileContent key={user.user_id} />
   )
 }
 
-export default function Profile() {
-  const { user, department, isAdmin, signOut } = useAuth()
-  const navigate = useNavigate()
+function ProfileContent() {
+  const { user, isAdmin, signOut } = useAuth()
 
-  const [showSignOut, setShowSignOut] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [confirmSignOut, setConfirmSignOut] =
+    useState(false)
+
+  const lock = useRef(false)
 
   const initials = user.name
     .trim()
@@ -56,12 +40,25 @@ export default function Profile() {
     .join('')
     .toUpperCase()
 
-  const departmentName =
-    DEPARTMENT_NAMES[department] || department
+  async function handleSignOut() {
+    if (lock.current) return
 
-  function handleSignOut() {
-    signOut()
-    navigate('/login', { replace: true })
+    lock.current = true
+
+    setBusy(true)
+    setError('')
+
+    try {
+      await signOut()
+    } catch (err) {
+      setError(
+        err.message ||
+        'Unable to sign out. Please try again.'
+      )
+    } finally {
+      lock.current = false
+      setBusy(false)
+    }
   }
 
   return (
@@ -69,230 +66,334 @@ export default function Profile() {
 
       <AppHeader
         title="Profile"
-        subtitle="Your account and preferences"
+        subtitle="Manage your Hadir account"
       />
 
       <div className="max-w-md mx-auto px-4
-        pt-4 space-y-5">
+        pt-4 space-y-4">
 
         {/* Profile card */}
+
         <div className="bg-white rounded-2xl
           p-6 shadow-sm text-center">
 
           <div className="w-20 h-20 mx-auto
-            rounded-full bg-teal-600 text-white
+            rounded-full bg-teal-50 text-teal-700
             flex items-center justify-center
             text-2xl font-bold">
+
             {initials}
+
           </div>
 
-          <h2 className="text-xl font-bold
-            text-slate-800 mt-4">
+          <h2 className="mt-4 text-xl font-bold
+            text-slate-800 break-words">
+
             {user.name}
+
           </h2>
 
-          <div className="flex justify-center
-            flex-wrap gap-2 mt-3">
+          <span className="inline-flex items-center
+            gap-1.5 mt-2 px-3 py-1.5 rounded-full
+            bg-teal-50 text-teal-700 text-xs
+            font-medium">
 
-            <span className="bg-teal-50 text-teal-700
-              rounded-full px-3 py-1
-              text-xs font-semibold">
-              {isAdmin ? 'Admin' : 'Employee'}
-            </span>
+            {isAdmin ? (
+              <ShieldCheck size={14} />
+            ) : (
+              <UserRound size={14} />
+            )}
 
-            <span className="bg-slate-100
-              text-slate-600 rounded-full
-              px-3 py-1 text-xs font-medium">
-              {department}
-            </span>
-          </div>
+            {isAdmin
+              ? 'Administrator'
+              : 'Employee'}
+
+          </span>
+
         </div>
 
         {/* Account information */}
-        <section className="space-y-2">
 
-          <h2 className="font-semibold text-slate-800">
+        <div className="bg-white rounded-2xl
+          p-4 shadow-sm">
+
+          <h2 className="font-semibold
+            text-slate-800 mb-4">
+
             Account information
+
           </h2>
 
-          <div className="bg-white rounded-2xl
-            px-4 py-1 shadow-sm
-            divide-y divide-slate-100">
+          <div className="space-y-4">
 
-            <InfoRow
-              icon={UserRound}
-              label="Full name"
-              value={user.name}
-            />
+            {/* Full name */}
 
-            <InfoRow
-              icon={Building2}
-              label="Department"
-              value={departmentName}
-            />
+            <div className="flex items-center gap-3">
 
-            <InfoRow
-              icon={ShieldCheck}
-              label="Account role"
-              value={isAdmin
-                ? 'Administrator'
-                : 'Employee'}
-            />
-          </div>
+              <div className="w-10 h-10 shrink-0
+                rounded-xl bg-slate-100 flex
+                items-center justify-center">
 
-          <p className="text-xs text-slate-400 px-1">
-            Account information is managed by your
-            department administrator.
-          </p>
-        </section>
+                <UserRound
+                  size={19}
+                  className="text-slate-600"
+                />
 
-        {/* Notification preferences */}
-        <section className="space-y-2">
+              </div>
 
-          <h2 className="font-semibold text-slate-800">
-            Preferences
-          </h2>
+              <div className="min-w-0">
 
-          <NotificationPreferences />
+                <p className="text-xs text-slate-500">
+                  Full name
+                </p>
 
-          <InstallationPreferences />
+                <p className="text-sm font-medium
+                  text-slate-800 break-words">
 
-        </section>
+                  {user.name}
 
+                </p>
 
-        {/* About Hadir */}
-        <section className="space-y-2">
+              </div>
 
-          <h2 className="font-semibold text-slate-800">
-            About Hadir
-          </h2>
+            </div>
 
-          <div className="bg-white rounded-2xl
-            p-4 shadow-sm space-y-4">
+            {/* Department */}
 
-            <div className="flex items-start gap-3">
+            <div className="flex items-center gap-3">
 
-              <Info
-                size={21}
-                className="text-teal-600 shrink-0"
-              />
+              <div className="w-10 h-10 shrink-0
+                rounded-xl bg-slate-100 flex
+                items-center justify-center">
+
+                <Building2
+                  size={19}
+                  className="text-slate-600"
+                />
+
+              </div>
+
+              <div className="min-w-0">
+
+                <p className="text-xs text-slate-500">
+                  Department
+                </p>
+
+                <p className="text-sm font-medium
+                  text-slate-800 break-words">
+
+                  {user.department}
+
+                </p>
+
+                {user.department_code && (
+
+                  <p className="text-xs
+                    text-slate-400 mt-1">
+
+                    {user.department_code}
+
+                  </p>
+
+                )}
+
+              </div>
+
+            </div>
+
+            {/* Account role */}
+
+            <div className="flex items-center gap-3">
+
+              <div className="w-10 h-10 shrink-0
+                rounded-xl bg-slate-100 flex
+                items-center justify-center">
+
+                <ShieldCheck
+                  size={19}
+                  className="text-slate-600"
+                />
+
+              </div>
 
               <div>
-                <p className="text-sm font-semibold
-                  text-slate-800">
-                  Daily attendance
+
+                <p className="text-xs text-slate-500">
+                  Account role
                 </p>
 
-                <p className="text-xs text-slate-500
-                  leading-relaxed mt-1">
-                  Submit or update your attendance
-                  throughout the current day.
-                  Previous attendance records
-                  are read-only.
+                <p className="text-sm font-medium
+                  text-slate-800">
+
+                  {isAdmin
+                    ? 'Administrator'
+                    : 'Employee'}
+
                 </p>
+
               </div>
+
             </div>
+
           </div>
+
+        </div>
+
+        {/* Device preferences */}
+
+        <section className="space-y-3">
+
+          <h2 className="font-semibold
+            text-slate-800 px-1">
+
+            Device preferences
+
+          </h2>
+
+          <fieldset
+            disabled={busy || confirmSignOut}
+            className="min-w-0 space-y-3
+              disabled:opacity-60"
+          >
+
+            <NotificationPreferences />
+
+            <InstallationPreferences />
+
+          </fieldset>
+
         </section>
 
-        {/* Sign out button */}
-        <button
-          type="button"
-          onClick={() => setShowSignOut(true)}
-          className="w-full flex items-center
-            justify-center gap-2 bg-white
-            border border-red-200 rounded-xl
-            py-3.5 text-sm font-semibold
-            text-red-600 active:scale-[0.98]
-            transition"
-        >
-          <LogOut size={18} />
-          Sign out
-        </button>
+        {/* Sign out */}
+
+        <div className="bg-white rounded-2xl
+          p-4 shadow-sm">
+
+          {!confirmSignOut ? (
+
+            <button
+              type="button"
+              onClick={() => {
+                setError('')
+                setConfirmSignOut(true)
+              }}
+              className="w-full flex items-center
+                justify-center gap-2 rounded-xl
+                border border-red-200 bg-red-50
+                text-red-600 py-3 font-semibold
+                text-sm"
+            >
+
+              <LogOut size={18} />
+
+              Sign out
+
+            </button>
+
+          ) : (
+
+            <div className="space-y-3">
+
+              <h2 className="font-semibold
+                text-slate-800">
+
+                Sign out of Hadir?
+
+              </h2>
+
+              <p className="text-sm text-slate-500
+                leading-relaxed">
+
+                {isAdmin
+                  ? 'You will need your administrator credentials to sign in again.'
+                  : 'You will need a new activation code from your department administrator to sign in again.'}
+
+              </p>
+
+              <p className="text-xs text-slate-500
+                leading-relaxed">
+
+                Your submitted attendance records
+                will be retained.
+
+              </p>
+
+              {error && (
+
+                <p
+                  role="alert"
+                  className="text-sm text-red-600"
+                >
+
+                  {error}
+
+                </p>
+
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setConfirmSignOut(false)
+                    setError('')
+                  }}
+                  className="rounded-xl border
+                    border-slate-200 py-3 text-sm
+                    font-semibold text-slate-600
+                    disabled:opacity-50"
+                >
+
+                  Cancel
+
+                </button>
+
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleSignOut}
+                  className="rounded-xl bg-red-600
+                    text-white py-3 text-sm
+                    font-semibold
+                    disabled:opacity-50"
+                >
+
+                  {busy
+                    ? 'Signing out...'
+                    : 'Sign out'}
+
+                </button>
+
+              </div>
+
+            </div>
+
+          )}
+
+        </div>
 
         {/* Application version */}
-        <div className="text-center pb-2">
 
-          <p className="text-sm font-bold
-            tracking-widest text-teal-700">
-            hadir.
+        <div className="text-center py-2">
+
+          <p className="text-sm font-semibold
+            text-teal-700">
+
+            Hadir
+
           </p>
 
           <p className="text-xs text-slate-400 mt-1">
+
             Version 1.0.0
+
           </p>
+
         </div>
+
       </div>
-
-      {/* Sign out confirmation */}
-      {showSignOut && (
-        <div className="fixed inset-0 z-50
-          bg-slate-900/40 flex items-center
-          justify-center p-5">
-
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="signout-title"
-            className="w-full max-w-sm bg-white
-              rounded-2xl p-5 shadow-xl"
-          >
-
-            <div className="flex items-center
-              justify-between">
-
-              <h2
-                id="signout-title"
-                className="text-lg font-bold
-                  text-slate-800"
-              >
-                Sign out?
-              </h2>
-
-              <button
-                type="button"
-                aria-label="Close confirmation"
-                onClick={() => setShowSignOut(false)}
-                className="text-slate-400 p-1"
-              >
-                <X size={21} />
-              </button>
-            </div>
-
-            <p className="text-sm text-slate-500
-              mt-3 leading-relaxed">
-              Are you sure you want to sign out
-              of Hadir? Your submitted attendance
-              records will be retained.
-            </p>
-
-            <div className="grid grid-cols-2
-              gap-3 mt-6">
-
-              <button
-                type="button"
-                onClick={() => setShowSignOut(false)}
-                className="rounded-xl border
-                  border-slate-200 py-3
-                  text-sm font-semibold
-                  text-slate-600"
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                onClick={handleSignOut}
-                className="rounded-xl bg-red-600
-                  py-3 text-sm font-semibold
-                  text-white"
-              >
-                Sign out
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
     </div>
   )

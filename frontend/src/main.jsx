@@ -1,5 +1,5 @@
 
-import React from 'react'
+import React, { lazy, Suspense } from 'react'
 import ReactDOM from 'react-dom/client'
 import {
   BrowserRouter,
@@ -7,6 +7,7 @@ import {
   Route,
   Navigate,
 } from 'react-router-dom'
+import { LoaderCircle } from 'lucide-react'
 
 import { AuthProvider, useAuth } from './lib/auth'
 import {
@@ -15,20 +16,25 @@ import {
 } from './components/Guards'
 
 import NavBar from './components/NavBar'
+import PageErrorBoundary from './components/PageErrorBoundary'
 
+// Login remains immediately available
 import Login from './pages/Login'
-import Home from './pages/Home'
-import TeamAvailability from './pages/TeamAvailability'
-import History from './pages/History'
-import IntegrationProfile from './pages/IntegrationProfile'
-import EmployeeAttendance from './pages/EmployeeAttendance'
-import Manage from './pages/Manage'
-import Team from './pages/Team'
-import Settings from './pages/Settings'
+
+// Load application pages only when required
+const Home = lazy(() => import('./pages/Home'))
+const TeamAvailability = lazy(() => import('./pages/TeamAvailability'))
+const History = lazy(() => import('./pages/History'))
+const Profile = lazy(() => import('./pages/Profile'))
+const EmployeeAttendance = lazy(() => import('./pages/EmployeeAttendance'))
+const Manage = lazy(() => import('./pages/Manage'))
+const Team = lazy(() => import('./pages/Team'))
+const Settings = lazy(() => import('./pages/Settings'))
 
 import './index.css'
 import './lib/pwa'
 
+// Register production service worker
 if (
   import.meta.env.PROD &&
   'serviceWorker' in navigator
@@ -51,6 +57,27 @@ if (
   })
 }
 
+// Shared page loading indicator
+function PageLoading() {
+  return (
+    <div
+      className="flex min-h-[50vh] flex-col items-center justify-center gap-3 px-4"
+      role="status"
+      aria-live="polite"
+    >
+      <LoaderCircle
+        className="h-7 w-7 animate-spin text-teal-600"
+        aria-hidden="true"
+      />
+
+      <p className="text-sm font-medium text-slate-500">
+        Loading page...
+      </p>
+    </div>
+  )
+}
+
+// Reset employee management state when account changes
 function AccountTeam() {
   const { user } = useAuth()
 
@@ -63,100 +90,133 @@ ReactDOM.createRoot(
   <React.StrictMode>
     <BrowserRouter>
       <AuthProvider>
-        <Routes>
+        <PageErrorBoundary>
+          <Suspense fallback={<PageLoading />}>
+            <Routes>
 
-          {/* Public route */}
+              {/* Public route */}
 
-          <Route
-            path="/login"
-            element={<Login />}
-          />
+              <Route
+                path="/login"
+                element={<Login />}
+              />
 
-          {/* Protected application */}
+              {/* Protected application */}
 
-          <Route
-            path="/"
-            element={
-              <RequireAuth>
-                <NavBar />
-              </RequireAuth>
-            }
-          >
+              <Route
+                path="/"
+                element={
+                  <RequireAuth>
+                    <NavBar />
+                  </RequireAuth>
+                }
+              >
 
-            {/* Shared employee and admin routes */}
+                {/* Shared employee and admin routes */}
 
-            <Route
-              index
-              element={<Home />}
-            />
+                <Route
+                  index
+                  element={
+                    <Suspense fallback={<PageLoading />}>
+                      <Home />
+                    </Suspense>
+                  }
+                />
 
-            <Route
-              path="attendance"
-              element={<EmployeeAttendance />}
-            />
+                <Route
+                  path="attendance"
+                  element={
+                    <Suspense fallback={<PageLoading />}>
+                      <EmployeeAttendance />
+                    </Suspense>
+                  }
+                />
 
-            <Route
-              path="team"
-              element={<TeamAvailability />}
-            />
+                <Route
+                  path="team"
+                  element={
+                    <Suspense fallback={<PageLoading />}>
+                      <TeamAvailability />
+                    </Suspense>
+                  }
+                />
 
-            <Route
-              path="history"
-              element={<History />}
-            />
+                <Route
+                  path="history"
+                  element={
+                    <Suspense fallback={<PageLoading />}>
+                      <History />
+                    </Suspense>
+                  }
+                />
 
-            <Route
-              path="profile"
-              element={<IntegrationProfile />}
-            />
+                <Route
+                  path="profile"
+                  element={
+                    <Suspense fallback={<PageLoading />}>
+                      <Profile />
+                    </Suspense>
+                  }
+                />
 
-            {/* Administrator-only routes */}
-            <Route
-              path="admin-summary"
-              element={
-                <RequireAdmin>
-                  <Home />
-                </RequireAdmin>
-              }
-            />
+                {/* Administrator-only routes */}
 
-            <Route
-              path="manage"
-              element={
-                <RequireAdmin>
-                  <Manage />
-                </RequireAdmin>
-              }
-            />
+                <Route
+                  path="admin-summary"
+                  element={
+                    <RequireAdmin>
+                      <Suspense fallback={<PageLoading />}>
+                        <Home />
+                      </Suspense>
+                    </RequireAdmin>
+                  }
+                />
 
-            <Route
-              path="manage/members"
-              element={
-                <RequireAdmin>
-                  <AccountTeam />
-                </RequireAdmin>
-              }
-            />
+                <Route
+                  path="manage"
+                  element={
+                    <RequireAdmin>
+                      <Suspense fallback={<PageLoading />}>
+                        <Manage />
+                      </Suspense>
+                    </RequireAdmin>
+                  }
+                />
 
-            <Route
-              path="manage/settings"
-              element={
-                <RequireAdmin>
-                  <Settings />
-                </RequireAdmin>
-              }
-            />
+                <Route
+                  path="manage/members"
+                  element={
+                    <RequireAdmin>
+                      <Suspense fallback={<PageLoading />}>
+                        <AccountTeam />
+                      </Suspense>
+                    </RequireAdmin>
+                  }
+                />
 
-          </Route>
+                <Route
+                  path="manage/settings"
+                  element={
+                    <RequireAdmin>
+                      <Suspense fallback={<PageLoading />}>
+                        <Settings />
+                      </Suspense>
+                    </RequireAdmin>
+                  }
+                />
 
-          {/* Unknown routes */}
+              </Route>
 
-          <Route
-            path="*"
-            element={<Navigate to="/" replace />}
-          />
+              {/* Unknown routes */}
 
-        </Routes>
+              <Route
+                path="*"
+                element={<Navigate to="/" replace />}
+              />
+
+            </Routes>
+          </Suspense>
+        </PageErrorBoundary>
       </AuthProvider>
     </BrowserRouter>
   </React.StrictMode>
