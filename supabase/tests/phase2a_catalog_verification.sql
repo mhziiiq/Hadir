@@ -299,12 +299,27 @@ checks as (
           from idx_defs where indexname = 'notification_log_dedup_uq')
 
   union all
-  -- V16: security_invoker on the masked view
-  select 'V16', 'v_department_attendance is security_invoker',
-         'reloptions contains security_invoker=true',
+  -- V16: preexisting view security plus the additive AM/PM projection.
+  select 'V16', 'Masked view is security_invoker and AM/PM contracts are present',
+         'security_invoker=true, mix_periods text[], mix_is_am_pm boolean and validated constraint',
          (select coalesce(reloptions::text, '<none>') from view_opts),
-         (select coalesce(reloptions::text, '') like '%security_invoker=true%'
-          from view_opts)
+         (select coalesce(reloptions::text, '') like '%security_invoker=true%' from view_opts)
+         and exists (
+           select 1 from pg_attribute a
+           where a.attrelid='public.v_department_attendance'::regclass
+             and a.attname='mix_periods' and a.atttypid='text[]'::regtype and not a.attisdropped
+         )
+         and exists (
+           select 1 from pg_attribute a
+           where a.attrelid='public.attendance'::regclass
+             and a.attname='mix_is_am_pm' and a.atttypid='boolean'::regtype and a.attnotnull and not a.attisdropped
+         )
+         and exists (
+           select 1 from pg_constraint c where c.conrelid='public.attendance'::regclass
+             and c.conname='attendance_am_pm_mix_valid' and c.convalidated
+         )
+         and position('mix_periods text[]' in pg_get_function_result(to_regprocedure('public.department_attendance(date)'))) > 0
+         and position('mix_is_am_pm boolean' in pg_get_function_result(to_regprocedure('public.personal_attendance(date,date)'))) > 0
 
   union all
   -- V17: no unintended PUBLIC privileges on HADIR tables

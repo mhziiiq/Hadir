@@ -304,7 +304,8 @@ select tests.expect('P2 shared record has no leave codes / timestamps',
       'status',
       'work_modes',
       'masked_leave_components',
-      'responded'
+      'responded',
+      'mix_periods'
     )
   )
   and not exists (

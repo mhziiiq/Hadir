@@ -19,7 +19,7 @@ Create a single Supabase client with the URL and publishable key. Enable SDK ses
 | Settings | Read the scoped `settings` table. Write through `update_settings` as a same-department admin. Default MYT times are 08:00, 09:30, and 10:00. |
 | Push preferences | Register the browser subscription with `register_push_subscription`; retain its returned UUID for `remove_push_subscription`. |
 
-Edge calls use the project API key and the signed-in bearer JWT where required. Use async loading, empty and error states. Refetch affected RPCs after mutations and when the app regains focus. `Pending` is derived. Keep company-wide exports, email invitations, attendance backdating, role changes and department transfers outside this MVP. For Mix use 2?6 distinct choices with at least one work mode. On Leave requires a trimmed 1?30 character subtype.
+Edge calls use the project API key and the signed-in bearer JWT where required. Use async loading, empty and error states. Refetch affected RPCs after mutations and when the app regains focus. `Pending` is derived. Keep company-wide exports, email invitations, attendance backdating, role changes and department transfers outside this MVP. For new Mix use exactly two ordered choices, `[AM, PM]`, with at least one work mode. On Leave requires a trimmed 1?30 character subtype.
 
 # V4 read RPC contracts
 
@@ -31,10 +31,11 @@ All five RPCs: EXECUTE granted to `authenticated` only (anon/PUBLIC revoked). Ca
 
 Returns today's masked department roster. `target_date`, if supplied, must equal today (past/future dates return no rows — history uses the history RPC).
 
-Returns `TABLE(user_id uuid, name text, status text, work_modes text[], masked_leave_components smallint, responded boolean)`:
+Returns `TABLE(user_id uuid, name text, status text, work_modes text[], masked_leave_components smallint, responded boolean, mix_periods text[])`:
 - `status`: `WIO | WOO | WFH | Mix | On Leave | Pending` — **`MC` is masked to `On Leave`** (OD-9, provisional); `Pending` is derived (absence of a record), never stored.
 - `work_modes`: for `Mix`, the WIO/WOO/WFH elements only (leave subtypes masked).
 - `masked_leave_components`: for `Mix`, the count of AL/EL/HL elements (no codes).
+- `mix_periods`: for a marked AM/PM Mix, return the two masked values in AM, PM order. WIO/WOO/WFH pass through, and AL/EL/HL each become `On Leave` in their original position. For example, `['AL','WIO']` projects as `['On Leave','WIO']` and `['WIO','AL']` as `['WIO','On Leave']`. It is `null` for legacy Mix and every other status. Render legacy Mix with the existing `work_modes` and masked count.
 - Never returns: `leave_type` codes, `submitted_at`/`updated_at`, `updated_by`, `provider_email`, activation data, push secrets.
 
 Errors: none expected beyond auth (zero rows when ineligible — eligibility enforced by checks, not errors).
@@ -57,7 +58,7 @@ Returns `TABLE(total integer, responded integer, pending integer, response_rate 
 
 ## `personal_attendance(from_date date, to_date date)`
 
-**Own records only** (`user_id = auth.uid()` enforced). Returns full detail: `TABLE(attendance_id uuid, date date, status text, mix_status text[], leave_type text, submitted_at timestamptz, updated_at timestamptz)` — includes own `leave_type` code and own MC unmasked (V4 §08). Ordered by date descending.
+**Own records only** (`user_id = auth.uid()` enforced). Returns full detail: `TABLE(attendance_id uuid, date date, status text, mix_status text[], leave_type text, submitted_at timestamptz, updated_at timestamptz, mix_is_am_pm boolean)` — includes own `leave_type` code and own MC unmasked (V4 §08). Ordered by date descending. For Mix, use raw `mix_status` as AM/PM only when `mix_is_am_pm=true`. Legacy arrays retain their values and stored order, including legacy arrays of length two.
 
 ## `department_directory()`
 
@@ -80,14 +81,14 @@ Returns `TABLE(user_id uuid, name text, role text, is_active boolean, activated 
 
 # Mutation RPC: `submit_attendance` (Phase 1F.1)
 
-> Migration 0019 passed the disposable attendance mutation suite.
+> Migration 0019 passed the disposable attendance mutation suite. Migration 0023 is applied and verified on disposable only. The AM/PM fields require 0023.
 
 ## Signature
 
 ```sql
 public.submit_attendance(
   p_status     text,             -- 'WIO' | 'WOO' | 'WFH' | 'Mix' | 'On Leave' | 'MC'
-  p_mix_status text[] default '{}',   -- Mix choices (WIO/WOO/WFH/AL/EL/HL)
+  p_mix_status text[] default '{}',   -- ordered [AM, PM] (WIO/WOO/WFH/AL/EL/HL)
   p_leave_type text  default null     -- leave code, required for 'On Leave'
 )
 returns table (date date, status text, mix_status text[], leave_type text,
@@ -100,9 +101,9 @@ returns table (date date, status text, mix_status text[], leave_type text,
 
 - **First submission:** inserts; `submitted_at = now()`.
 - **Same-day edit (unlimited):** atomic upsert on `UNIQUE(user_id, date)`; **`submitted_at` preserved**; `updated_at`/`updated_by` refreshed.
-- **Status transitions clear irrelevant fields:** non-Mix → `mix_status = '{}'`; non-On-Leave → `leave_type = NULL`.
+- **Status transitions clear irrelevant fields:** non-Mix → `mix_status = '{}'` and the AM/PM marker clears; non-On-Leave → `leave_type = NULL`.
 - **Non-working days allowed** (working_days gate reminders only).
-- **Validation:** existing table CHECK constraints (status allowlist incl. Pending rejection, `hadir_internal.mix_valid` rules, leave_type rules) — identical rules to the read model.
+- **Mix validation (0023):** pass exactly two distinct values in `[AM, PM]` order. Each value is WIO/WOO/WFH/AL/EL/HL and at least one is WIO/WOO/WFH. MC is standalone. Preserve order on input and output. Invalid Mix returns SQLSTATE `23514`. The submit response shape is unchanged. A successful explicit same-day edit to Mix marks the edited row as AM/PM. Historical legacy rows keep their original meaning and arrays.
 - **Historical records:** only `(caller, today)` is ever writable; no path to other users or past dates (admins cannot submit for anyone else).
 
 ## Response example
@@ -127,7 +128,7 @@ returns table (date date, status text, mix_status text[], leave_type text,
 ```js
 const { data, error } = await supabase.rpc('submit_attendance', {
   p_status: 'Mix',
-  p_mix_status: ['WIO', 'AL'],   // omit for non-Mix (default [])
+  p_mix_status: ['WIO', 'AL'],   // AM WIO, PM AL. Omit for non-Mix (default []).
   // p_leave_type: 'AL',         // required for 'On Leave' only
 })
 if (error) {

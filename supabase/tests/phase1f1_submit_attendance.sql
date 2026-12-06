@@ -185,16 +185,31 @@ select tests.expect('S11a admin write did not touch Aisyah own row',
    where user_id = '44444444-4444-4444-4444-444444444444'
      and date = timezone('Asia/Kuala_Lumpur', now())::date
      and status = 'MC') = 1);
-select tests.expect('S11b only two eligible callers have submitted today',
-  (select count(*) from public.attendance
-   where date = timezone('Asia/Kuala_Lumpur', now())::date) = 2
+-- Scope the owner check to any row linked to these fixture actors/departments.
+with fixture_today as (
+  select a.* from public.attendance a
+  where a.date = timezone('Asia/Kuala_Lumpur', now())::date
+    and (
+      a.department_id in ('11111111-1111-1111-1111-111111111111',
+                          '22222222-2222-2222-2222-222222222222',
+                          '99999999-9999-9999-9999-999999999999')
+      or exists (
+        select 1 from public.profiles p
+        where p.department_id in ('11111111-1111-1111-1111-111111111111',
+                                  '22222222-2222-2222-2222-222222222222',
+                                  '99999999-9999-9999-9999-999999999999')
+          and p.user_id in (a.user_id, a.updated_by)
+      )
+    )
+)
+select tests.expect('S11b only two eligible fixture callers have submitted today',
+  (select count(*) from fixture_today) = 2
   and not exists (
-    select 1 from public.attendance a
-    where a.date = timezone('Asia/Kuala_Lumpur', now())::date
-      and (a.department_id <> '11111111-1111-1111-1111-111111111111'
-        or a.user_id not in ('33333333-3333-3333-3333-333333333333',
-                             '44444444-4444-4444-4444-444444444444')
-        or a.updated_by is distinct from a.user_id)));
+    select 1 from fixture_today a
+    where a.department_id <> '11111111-1111-1111-1111-111111111111'
+       or a.user_id not in ('33333333-3333-3333-3333-333333333333',
+                            '44444444-4444-4444-4444-444444444444')
+       or a.updated_by is distinct from a.user_id));
 
 -- 12. Historical record unchanged, checked as its owner.
 set local role authenticated;
