@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: '2-57/5 * * * *'
   workflow_dispatch:
+    inputs:
+      max_batches:
+        description: Maximum worker batches for this manual run
+        required: false
+        default: '1'
+        type: string
 
 permissions: {}
 
@@ -13,7 +19,11 @@ concurrency:
 
 jobs:
   tick:
-    if: ${{ github.repository == 'mhziiiq/Hadir' && github.ref_name == github.event.repository.default_branch && vars.HADIR_DISPOSABLE_SCHEDULER_ENABLED == 'true' }}
+    if: >-
+      ${{ github.repository == 'mhziiiq/Hadir'
+          && github.ref_name == github.event.repository.default_branch
+          && (github.event_name == 'workflow_dispatch'
+              || (github.event_name == 'schedule' && vars.HADIR_DISPOSABLE_SCHEDULER_ENABLED == 'true')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: hadir-disposable-notifications
@@ -23,15 +33,22 @@ jobs:
         env:
           HADIR_DISPOSABLE_WORKER_KEY: ${{ secrets.HADIR_DISPOSABLE_WORKER_KEY }}
           HADIR_DISPOSABLE_SUPABASE_API_KEY: ${{ secrets.HADIR_DISPOSABLE_SUPABASE_API_KEY }}
+          HADIR_MANUAL_MAX_BATCHES: ${{ inputs.max_batches }}
         run: |
           node --input-type=module <<'JS'
           const endpoint = 'https://yqljstuvhnzamgflnytr.supabase.co/functions/v1/send-attendance-notifications'
           const workerKey = process.env.HADIR_DISPOSABLE_WORKER_KEY ?? ''
           const apiKey = process.env.HADIR_DISPOSABLE_SUPABASE_API_KEY ?? ''
           const batchSize = 12
-          const maxBatches = 4
 
           async function poll() {
+            const manual = process.env.GITHUB_EVENT_NAME === 'workflow_dispatch'
+            const manualMaxBatches = process.env.HADIR_MANUAL_MAX_BATCHES ?? '1'
+            if (manual && !/^[1-4]$/.test(manualMaxBatches)) {
+              throw new Error('max_batches must be an integer from 1 to 4')
+            }
+            const maxBatches = manual ? Number(manualMaxBatches) : 4
+
             if (workerKey.length !== 43 || !/^[A-Za-z0-9_-]{43}$/.test(workerKey)
                 || !/^[A-Za-z0-9_.-]+$/.test(apiKey)) {
               throw new Error('Missing or malformed disposable scheduler secrets')
