@@ -111,6 +111,14 @@ ReactDOM.createRoot(
             />
 
             {/* Administrator-only routes */}
+            <Route
+              path="admin-summary"
+              element={
+                <RequireAdmin>
+                  <Home />
+                </RequireAdmin>
+              }
+            />
 
             <Route
               path="manage"

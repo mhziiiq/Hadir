@@ -52,7 +52,7 @@ export async function sendTestNotification() {
         badge: '/icon-192.png',
         tag: `hadir-test-${Date.now()}`,
         data: {
-            url: '/',
+            destination: 'home',
         },
     })
 }
