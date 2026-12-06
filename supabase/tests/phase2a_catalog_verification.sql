@@ -44,7 +44,10 @@ expected_execute(signature, role_name) as (
     ('public.finalize_activation_code(uuid,uuid,uuid)', 'service_role'),
     ('public.update_settings(smallint[],time,time,time,boolean)', 'authenticated'),
     ('public.register_push_subscription(text,text,text)', 'authenticated'),
-    ('public.remove_push_subscription(uuid)', 'authenticated')
+    ('public.remove_push_subscription(uuid)', 'authenticated'),
+    ('public.claim_notification_deliveries(integer)', 'service_role'),
+    ('public.prepare_notification_delivery(uuid,uuid)', 'service_role'),
+    ('public.finish_notification_delivery(uuid,uuid,text,integer)', 'service_role')
 ),
 funcs as (
   select p.oid, n.nspname as schema, p.proname,
@@ -184,10 +187,10 @@ checks as (
 
   union all
   select 'V5b', 'Exact private helper inventory',
-         'hadir_auth_uid, hadir_current_department_id, hadir_current_role, hadir_is_active_admin, hadir_is_active_department, hadir_is_active_profile, hadir_is_eligible, hadir_is_eligible_admin, lock_activation_employee, lock_eligible_caller, lock_employee_admin, lock_registration, mix_valid, my_today, registration_identity, registration_result, session_meets_cutoff, working_days_valid',
+         'enqueue_due_notifications, hadir_auth_uid, hadir_current_department_id, hadir_current_role, hadir_is_active_admin, hadir_is_active_department, hadir_is_active_profile, hadir_is_eligible, hadir_is_eligible_admin, lock_activation_employee, lock_eligible_caller, lock_employee_admin, lock_registration, mix_valid, my_today, notification_delivery_details, registration_identity, registration_result, session_meets_cutoff, working_days_valid',
          (select string_agg(proname, ', ' order by proname) from funcs where schema = 'hadir_internal'),
          (select string_agg(proname, ', ' order by proname) from funcs where schema = 'hadir_internal')
-           = 'hadir_auth_uid, hadir_current_department_id, hadir_current_role, hadir_is_active_admin, hadir_is_active_department, hadir_is_active_profile, hadir_is_eligible, hadir_is_eligible_admin, lock_activation_employee, lock_eligible_caller, lock_employee_admin, lock_registration, mix_valid, my_today, registration_identity, registration_result, session_meets_cutoff, working_days_valid'
+           = 'enqueue_due_notifications, hadir_auth_uid, hadir_current_department_id, hadir_current_role, hadir_is_active_admin, hadir_is_active_department, hadir_is_active_profile, hadir_is_eligible, hadir_is_eligible_admin, lock_activation_employee, lock_eligible_caller, lock_employee_admin, lock_registration, mix_valid, my_today, notification_delivery_details, registration_identity, registration_result, session_meets_cutoff, working_days_valid'
 
   union all
   select 'V6', 'HADIR routines owned by postgres',
@@ -197,21 +200,21 @@ checks as (
 
   union all
   select 'V6b', 'Exact SECURITY DEFINER inventory',
-         'claim_activation_code, deactivate_employee, department_attendance, department_attendance_history, department_attendance_summary, department_directory, finalize_activation_code, finalize_employee_registration, hadir_auth_uid, hadir_current_department_id, hadir_current_role, hadir_is_active_admin, hadir_is_active_department, hadir_is_active_profile, hadir_is_eligible, hadir_is_eligible_admin, issue_activation_code, personal_attendance, reactivate_employee, reconcile_employee_registration, register_push_subscription, remove_push_subscription, reserve_employee_registration, submit_attendance, update_employee_name, update_settings',
+         'claim_activation_code, claim_notification_deliveries, deactivate_employee, department_attendance, department_attendance_history, department_attendance_summary, department_directory, finalize_activation_code, finalize_employee_registration, finish_notification_delivery, hadir_auth_uid, hadir_current_department_id, hadir_current_role, hadir_is_active_admin, hadir_is_active_department, hadir_is_active_profile, hadir_is_eligible, hadir_is_eligible_admin, issue_activation_code, personal_attendance, prepare_notification_delivery, reactivate_employee, reconcile_employee_registration, register_push_subscription, remove_push_subscription, reserve_employee_registration, submit_attendance, update_employee_name, update_settings',
          (select string_agg(proname, ', ' order by proname) from funcs where definer),
          (select string_agg(proname, ', ' order by proname) from funcs where definer)
-           = 'claim_activation_code, deactivate_employee, department_attendance, department_attendance_history, department_attendance_summary, department_directory, finalize_activation_code, finalize_employee_registration, hadir_auth_uid, hadir_current_department_id, hadir_current_role, hadir_is_active_admin, hadir_is_active_department, hadir_is_active_profile, hadir_is_eligible, hadir_is_eligible_admin, issue_activation_code, personal_attendance, reactivate_employee, reconcile_employee_registration, register_push_subscription, remove_push_subscription, reserve_employee_registration, submit_attendance, update_employee_name, update_settings'
+           = 'claim_activation_code, claim_notification_deliveries, deactivate_employee, department_attendance, department_attendance_history, department_attendance_summary, department_directory, finalize_activation_code, finalize_employee_registration, finish_notification_delivery, hadir_auth_uid, hadir_current_department_id, hadir_current_role, hadir_is_active_admin, hadir_is_active_department, hadir_is_active_profile, hadir_is_eligible, hadir_is_eligible_admin, issue_activation_code, personal_attendance, prepare_notification_delivery, reactivate_employee, reconcile_employee_registration, register_push_subscription, remove_push_subscription, reserve_employee_registration, submit_attendance, update_employee_name, update_settings'
 
   union all
   select 'V7', 'All SECURITY DEFINER routines have empty search_path',
-         '26 SECURITY DEFINER routines with empty search_path',
+         '29 SECURITY DEFINER routines with empty search_path',
          (select count(*) filter (where definer and empty_search_path)::text from funcs),
-         (select count(*) filter (where definer and empty_search_path) = 26
+         (select count(*) filter (where definer and empty_search_path) = 29
             and count(*) filter (where definer and not empty_search_path) = 0 from funcs)
 
   union all
   select 'V8', 'Exact effective EXECUTE grants by signature',
-         '20 authenticated, 6 service_role, 0 anon/PUBLIC, old registration signature absent',
+         '20 authenticated, 9 service_role, 0 anon/PUBLIC, old registration signature absent',
          (select format('%s authenticated, %s service_role, %s anon/PUBLIC',
             count(*) filter (where role_name = 'authenticated'),
             count(*) filter (where role_name = 'service_role'),

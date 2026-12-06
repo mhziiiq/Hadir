@@ -1,78 +1,29 @@
-# HADIR Frontend Integration Contract
+# HADIR frontend integration contract
 
-Proposed backend contract based on:
-- The frontend mock data layer (`frontend/src/lib/api.js` on `origin/frontend-ui`)
-- `Document/Hadir_System_Requirements_v3.pdf` (sections 03–09)
+## Client setup and sessions
 
-This is the integration surface the frontend members will target when swapping `api.js` mock bodies for `supabase-js` calls. Function names and shapes intentionally mirror the mock so the frontend only replaces implementations, not call sites.
+The Vite app needs three public values: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (a legacy anon key may be used as its value) and `VITE_HADIR_VAPID_PUBLIC_KEY`. The last value must match the notification worker's VAPID public key. Keep service-role keys, the activation HMAC key, worker authorization and the VAPID private key on the server.
 
----
+Create a single Supabase client with the URL and publishable key. Enable SDK session persistence and auto-refresh in the browser. On startup use `auth.getSession()`, subscribe to `onAuthStateChange`, and load the caller's authorized profile with explicit columns. Use `profiles.name`, `role`, and `department_id` for the UI. Supabase user metadata is unsuitable for authorization. Provisioned administrators use `signInWithPassword` for the MVP. Employees use code-only activation and install its credentials with `auth.setSession({ access_token, refresh_token })`. On logout clear protected in-memory data and any private cache. An Auth session can still exist when HADIR denies access. When an employee becomes ineligible, clear protected UI and offer fresh activation when their administrator reactivates them.
 
-## 1. Auth differences: mock vs Supabase
+## API wiring checklist
 
-| Aspect | Frontend mock (`auth.jsx` / `api.js`) | Actual Supabase Auth |
-|---|---|---|
-| Sign-in | `requestMagicLink(email)` returns the user **synchronously** and writes a fake session to localStorage — no email is sent | `supabase.auth.signInWithOtp({ email })` is async, returns immediately, and the user is signed in only **after clicking the emailed magic link** (or entering the OTP) |
-| Session | localStorage object with 7-day expiry, survives reload via `storage` event | JWT access token (1 h default) + refresh token with rotation, handled by `supabase-js`; session persists across reloads via the library |
-| Session events | `storage` event listener | `supabase.auth.onAuthStateChange` callback (`SIGNED_IN`, `SIGNED_OUT`, `TOKEN_REFRESHED`, …) |
-| Sign out | `localStorage.removeItem` | `await supabase.auth.signOut()` — must also clear PWA-cached private data (Requirements §09) |
-| User lookup | Mock checks the seeded user list; unknown email throws | Only provisioned users exist. Because **public signup is disabled**, unregistered emails receive no magic link — the UI "no account found" guidance still applies |
-| User attributes | `user.user_id, name, role, department, active` from mock store | Identity comes from `auth.users`; `name, role, department_id, is_active` come from the `profiles` table joined via `user_id`. The frontend must read these from a profile fetch, not from the auth user object |
-| Errors | Synchronous throw | Async errors: network failures, rate limits, expired/invalid magic link |
+| Screen or operation | Call |
+| --- | --- |
+| Personal history | `personal_attendance(from_date, to_date)`, with server-derived MYT dates from attendance responses where available |
+| Submit or edit today | `submit_attendance({p_status, p_mix_status, p_leave_type})`, returning one row. Refresh personal and shared views afterwards. |
+| Shared dashboard | `department_attendance()`, `department_attendance_summary()`, and `department_attendance_history(from_date, to_date, granularity)`. Use these masked RPCs for other employees. |
+| Employee list | `department_directory()`. Administrators see their full own-department roster. |
+| Employee management | `register-employee`, `update_employee_name`, `deactivate_employee`, and `reactivate_employee`. Retain the same registration UUID across retries. |
+| Activation | `generate-activation-code` with the administrator's JWT. `redeem-activation-code` with the code and the project API key. |
+| Settings | Read the scoped `settings` table. Write through `update_settings` as a same-department admin. Default MYT times are 08:00, 09:30, and 10:00. |
+| Push preferences | Register the browser subscription with `register_push_subscription`; retain its returned UUID for `remove_push_subscription`. |
 
-**Frontend change required:** `signInWithEmail` becomes fire-and-forget ("check your inbox"), `getSession` becomes `supabase.auth.getSession()` + profile fetch, and the session listener moves to `onAuthStateChange`. Sign-in no longer completes inside the same call.
+Edge calls use the project API key and the signed-in bearer JWT where required. Use async loading, empty and error states. Refetch affected RPCs after mutations and when the app regains focus. `Pending` is derived. Keep company-wide exports, email invitations, attendance backdating, role changes and department transfers outside this MVP. For Mix use 2?6 distinct choices with at least one work mode. On Leave requires a trimmed 1?30 character subtype.
 
----
+# V4 read RPC contracts
 
-## 2. Data model differences: mock vs PostgreSQL schema (Requirements v3 §04–07)
-
-| Mock concept | PostgreSQL equivalent | Differences |
-|---|---|---|
-| `hadir_users` store: `user_id, name, email, role, department (code string), active` | `profiles` table: `user_id (uuid, PK, FK auth.users), department_id (uuid FK), name, email, role, is_active, created_at, deactivated_at` | Department becomes a UUID FK to `departments`, not a string code; `active` → `is_active`; department name resolved via join |
-| Single `department` string list in settings | `departments` table (`department_id, name, code, is_active, created_at`) + `settings` (1:1) | Frontend must map `department_id` ↔ display name; department list comes from a query, not settings |
-| `hadir_attendance`: `attendance_id, user_id, date, status, modes[], leave_type, submitted_at` | `attendance`: adds `department_id` (composite FK with `user_id`), `mix_status text[]`, `updated_at`, `updated_by` | Mock `modes` → `mix_status`; server sets `department_id`, timestamps and actor; `updated_at/updated_by` are new to the frontend (submitted card shows both per §09) |
-| `hadir_settings`: single global object incl. `departments: ['DQS']`, `followup_time: '09:30'` | `settings` per department: `working_days smallint[]`, `reminder_time`, `followup_time`, `summary_time`, `reminders_enabled`, `updated_at` | **Settings are per-department, not global.** `departments` list removed from settings. **Default `followup_time` conflict: mock 09:30 vs spec 09:00 — spec wins, flagged to team** |
-| `getDaySummary` derived client-side | Derived server-side or via RPC/view; Pending still never stored | Totals/response rate computed over *active eligible members*; MVP shows recorded responses for history (§07) |
-| `notification_log` — none | `notification_log` table for reminder delivery/dedup | Server-only; no frontend surface |
-
-Mock uses fictional users (`aisyah@hadir.app` etc.) — these remain the seed fixtures.
-
----
-
-## 3. Operations → backend surface
-
-| Mock function (api.js) | Backend surface | Auth/RLS rules (spec §08) |
-|---|---|---|
-| `requestMagicLink` / `getSession` / `signOut` | `supabase.auth` (OTP/magic link) | Public; unregistered email gets no link (signup disabled) |
-| `getTodayRecord(userId)` | select `attendance` where `user_id = auth.uid()` and `date = today(MYT)` | RLS: employee reads own rows only |
-| `submitAttendance(userId, payload)` | RPC `submit_attendance(status, mix_status, leave_type)` | Server derives actor, department and MYT date; atomic upsert on `(user_id, date)`; preserves `submitted_at`; unlimited same-day edits |
-| `getAttendanceByDate(date, dept)` / `getAttendanceRange` | RLS-scoped select or RPC `dashboard` | Admin: own department only; cross-department rows invisible |
-| `getAttendanceForUser` | select own history | Employee: own rows only |
-| `getUsers(dept)` | RLS-scoped select on `profiles` | Admin: own department; employee sees own profile only |
-| `addMember` | Edge Function `invite-employee` (`invite_employee(name, email)`) | Admin-only, own dept; provisions Auth identity + profile server-side; no self-registration |
-| `updateMember` / `deactivateMember` | RPC `update_employee` / `set_active` | Admin-only, own dept, no role/department mutation; last-active-admin protection |
-| `getSettings` / `saveSettings` | Scoped `settings` read / RPC `update_settings` | Eligible reads, admin-only own-department writes |
-| `getDaySummary` | RPC/view `day_summary(date, department)` | Admin own dept; Pending derived |
-| `toCSV` / exports | RPC `export_attendance(from, to)` | Admin own dept; **server must escape spreadsheet formula prefixes** (`=`, `+`, `-`, `@`) — mock only escapes quotes/commas |
-| `whatsappSummary` | Built from `day_summary` client-side | No WhatsApp API in scope (§01); copy-to-clipboard stays client-side |
-
-**Validation rules the backend enforces** (spec §03, §07) and the frontend should surface before submission: Mix requires 2–6 distinct options including ≥1 work arrangement (WIO/WOO/WFH); leave-only combinations (e.g. AL+EL) invalid; MC is standalone; `On Leave` requires a trimmed 1–30 char leave code; obsolete fields cleared (non-Mix → empty `mix_status`, non-leave → null `leave_type`).
-
----
-
-## 4. Conventions
-
-- Timezone: all dates are `Asia/Kuala_Lumpur` wall dates, derived **server-side**; the frontend's naive `+8h` offset is replaced by server derivation.
-- Statuses: `WIO, WOO, WFH, Mix, On Leave, MC` (plus derived `Pending`) — identical to the mock's `ALL_STATUSES`.
-- Realtime: dashboard refetch after mutation or realtime subscription (§08) — frontend polling interval can be removed once realtime is wired.
-- Errors: RPCs raise documented error messages so the frontend can render the required loading/empty/error/success states (§09).
-
----
-
-# V4 Read RPC Contracts (Phase 1E.6/1E.7 — pending runtime validation)
-
-> **Status:** implemented in migration `0015_privacy_projections.sql`, statically validated only.
-> Runtime behaviour (RLS scoping, masking output, SQLSTATE behaviour) is **NOT yet verified against a live database** — see `docs/V4_DATABASE_VERIFICATION.md` for the Phase 2 execution plan. These signatures supersede the V3-era table in section 3 above for read paths.
+> Disposable runtime coverage is recorded in `docs/V4_DATABASE_VERIFICATION.md`.
 
 All five RPCs: EXECUTE granted to `authenticated` only (anon/PUBLIC revoked). Caller identity is `auth.uid()`; department is always **derived server-side** from the caller's profile — no client-supplied department arguments. Eligibility = active + activated profile in an active department (`hadir_internal.hadir_is_eligible()`).
 
@@ -122,14 +73,14 @@ Returns `TABLE(user_id uuid, name text, role text, is_active boolean, activated 
 ### Frontend integration notes (column-level grants)
 
 - `profiles` uses a **column-level SELECT grant** (0016): `select('*')` may be rejected because it expands to the ungranted `provider_email` column. The frontend must either enumerate permitted columns explicitly or use the `department_directory()` RPC (recommended — it is the masked, supported path).
-- All five read RPCs above are **pending runtime validation**: signatures and response shapes are implemented and statically validated only; verify against the live disposable project in Phase 2 before frontend integration (Phase 3).
+- The read RPCs were verified on disposable. Use the recorded runtime results for rollout decisions.
 - OD-6 (administrator sign-in method) and OD-9 (MC masking) remain **provisional team decisions**; OD-9 is implemented as the privacy-preserving default (MC → On Leave in all shared reads).
 
 ---
 
-# Mutation RPC: `submit_attendance` (Phase 1F.1 — pending runtime validation)
+# Mutation RPC: `submit_attendance` (Phase 1F.1)
 
-> **Status:** implemented in migration `0019`, statically validated only. Runtime verification pending disposable deployment. Frontend can code against this contract; verify at Phase 2 integration.
+> Migration 0019 passed the disposable attendance mutation suite.
 
 ## Signature
 
@@ -143,7 +94,7 @@ returns table (date date, status text, mix_status text[], leave_type text,
                submitted_at timestamptz, updated_at timestamptz)
 ```
 
-**Server-derived (never client-supplied):** user identity, department, attendance date (MYT via `hador_internal.my_today()`), timestamps, actor. Eligibility (active + activated + active department) enforced before any write.
+**Server-derived (never client-supplied):** user identity, department, attendance date (MYT via `hadir_internal.my_today()`), timestamps, actor. Eligibility (active + activated + active department) enforced before any write.
 
 ## Behaviour
 
@@ -151,7 +102,7 @@ returns table (date date, status text, mix_status text[], leave_type text,
 - **Same-day edit (unlimited):** atomic upsert on `UNIQUE(user_id, date)`; **`submitted_at` preserved**; `updated_at`/`updated_by` refreshed.
 - **Status transitions clear irrelevant fields:** non-Mix → `mix_status = '{}'`; non-On-Leave → `leave_type = NULL`.
 - **Non-working days allowed** (working_days gate reminders only).
-- **Validation:** existing table CHECK constraints (status allowlist incl. Pending rejection, `hador_internal.mix_valid` rules, leave_type rules) — identical rules to the read model.
+- **Validation:** existing table CHECK constraints (status allowlist incl. Pending rejection, `hadir_internal.mix_valid` rules, leave_type rules) — identical rules to the read model.
 - **Historical records:** only `(caller, today)` is ever writable; no path to other users or past dates (admins cannot submit for anyone else).
 
 ## Response example
@@ -219,13 +170,13 @@ Disposable runtime acceptance passed 95/95 assertions. Recovery checks replayed 
 These RPCs require an eligible administrator and a same-department employee target. Deactivation blocks protected HADIR access, revokes outstanding activation codes, and disables push subscriptions atomically. Attendance history is preserved. Reactivation preserves `activated_at`. Revoked codes and disabled subscriptions stay retired. An inactive-to-active transition requires a fresh native Supabase session created after the cutoff. Existing sessions, including sessions created while inactive and old sessions whose JWT has been refreshed, remain ineligible for protected HADIR resources. Repeating reactivation for an active employee preserves the current cutoff. The cutoff controls HADIR application access. Native session refresh remains governed by Supabase Auth.
 
 
-## Batch A (Phase 1F.3?1F.6)
+## Batch A (Phases 1F.3 through 1F.6)
 
 Disposable acceptance passed 59/59 genuine SDK assertions. Production deployment is a separate step.
 
 **Issue activation code.** `POST /functions/v1/generate-activation-code` accepts `{user_id}` and the signed-in administrator's bearer JWT. The employee must be active and in the administrator's department. HTTP 201 returns `{code, expires_at}`. The eight-character Crockford code is returned once and expires in 24 hours. Issuing another code revokes the previous outstanding code, including an in-progress claim. Errors are 401 `AUTHENTICATION_REQUIRED`, 403 `NOT_ALLOWED`, 422 `VALIDATION_FAILED`, or 503 `ACTIVATION_ISSUE_UNAVAILABLE`.
 
-**Redeem activation code.** `POST /functions/v1/redeem-activation-code` accepts `{code}` without a user JWT. Send the project anon or publishable key as `apikey` for both Edge functions. Redemption accepts lower case, spaces, hyphens, and Crockford aliases O?0 and I/L?1. HTTP 200 returns exactly `{access_token, refresh_token, expires_in, token_type}`. Use the access and refresh tokens with Supabase `auth.setSession`. The application response omits the Auth user object and email fields. Supabase's native JWT carries a standard email claim, which the UI should never display or log. [Supabase JWT claims](https://supabase.com/docs/guides/auth/jwt-fields)
+**Redeem activation code.** `POST /functions/v1/redeem-activation-code` accepts `{code}` without a user JWT. Send the project anon or publishable key as `apikey` for both Edge functions. Redemption accepts lower case, spaces, hyphens, and Crockford aliases O to 0 and I/L to 1. HTTP 200 returns exactly `{access_token, refresh_token, expires_in, token_type}`. Use the access and refresh tokens with Supabase `auth.setSession`. The application response omits the Auth user object and email fields. Supabase's native JWT carries a standard email claim, which the UI should never display or log. [Supabase JWT claims](https://supabase.com/docs/guides/auth/jwt-fields)
 
 Missing, invalid, expired, claimed, used and revoked codes have one response, 401 `INVALID_OR_EXPIRED_CODE`. When the durable global budget of 120 code-shaped attempts per minute is exhausted, the service returns 429 `TRY_AGAIN_LATER`. A server or uncertain Auth/database outcome returns 503 `ACTIVATION_UNAVAILABLE`. The administrator can reissue a fresh code after such a failure. The service keeps an uncertain claim closed and returns credentials only after successful finalization. Returning employees retain their original `activated_at` and receive a new native session that must pass the existing HADIR cutoff. The cutoff governs application access independently of native token refresh.
 
@@ -242,3 +193,29 @@ Missing, invalid, expired, claimed, used and revoked codes have one response, 40
 - **Runtime status:** acceptance suite `phase1f1_submit_attendance.sql` **passed** on the disposable project; nine rollback verification counts confirmed zero.
 
 **Phase 1F.1 recorded:** migration 0019 deployed (19/19), acceptance suite passed, clean rollback verified.
+
+## PWA and notification contract
+
+Disposable integration passed the 31-assertion frontend-path smoke. Use the configured disposable Supabase URL and project publishable/anon key. Set `VITE_HADIR_VAPID_PUBLIC_KEY` to the stable public key supplied by the maintainer. The authorized worker also returns this public value in `x-hadir-vapid-public-key`. Scheduled pushes are off pending approval of the GitHub Actions fallback. Browser delivery still needs frontend verification.
+
+Serve the app over HTTPS. Link a manifest with a stable `id`, `name`, `short_name`, `start_url`, `scope`, `display: "standalone"`, and app icons including 192x192 and 512x512 variants. Register a same-origin service worker in the app scope. Cache only public static assets. Never cache Auth calls, attendance, employee lists, or any authenticated response. On iOS/iPadOS 16.4 or later the user must add the web app to the Home Screen, open that installed app, and request notification permission from a user gesture. Integrate support detection for `serviceWorker`, `PushManager` and `Notification`; handle unsupported, denied and dismissed states without repeated prompts. [WebKit iOS Web Push requirements](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
+
+Call this from the user's opt-in click. `vapidPublicKey` is the base64url-decoded public key as a `Uint8Array`.
+
+```js
+if (await Notification.requestPermission() !== 'granted') return
+const worker = await navigator.serviceWorker.ready
+const subscription = await worker.pushManager.getSubscription()
+  ?? await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: vapidPublicKey })
+const { endpoint, keys } = subscription.toJSON()
+if (!endpoint || !keys?.p256dh || !keys?.auth) throw new Error('Incomplete browser subscription')
+const { data: id, error } = await supabase.rpc('register_push_subscription', {
+  p_endpoint: endpoint, p_p256dh: keys.p256dh, p_auth: keys.auth,
+})
+if (error) throw error
+// Save id for this account and browser installation.
+```
+
+For explicit opt-out, call `remove_push_subscription({p_subscription_id: id})` and call `subscription.unsubscribe()` on the browser device. Clear the stored UUID after successful removal flow. On shared devices, unsubscribe on sign-out while still authorized where possible. When switching accounts, ensure the browser creates a fresh endpoint. The backend rejects reassigning an endpoint across accounts.
+
+The service worker receives JSON `{v: 1, kind, title, body, destination}`. The pair `kind/destination` is `reminder/attendance`, `followup/attendance` or `summary/admin-summary`. Title is `HADIR`. The summary body contains aggregate response counts, and the other bodies are generic. There are no names, statuses, identifiers, or arbitrary URLs. In the `push` event, validate the version and allowed pair, then call `event.waitUntil(self.registration.showNotification(title, {body, data: {destination}}))`. In `notificationclick`, close the notification and map the destination through a fixed same-origin route map owned by the frontend. Focus/navigate an existing app window or use `clients.openWindow` for that approved route. Route guards must recheck the native session and HADIR eligibility before fetching protected data. Discard unknown destinations.

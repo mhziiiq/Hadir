@@ -19,7 +19,7 @@ Existing read RPCs: department_attendance, department_attendance_summary, depart
 ## Verified progress
 - Auth PoC: 27 runtime assertions passed; genuine session, refresh rotation/revocation, RLS and immediate deactivation denial. Browser persistence deferred.
 - Catalog after 0018: 20/20. SQL suites 1B 45, 1C 82, 1E 66 passed (193 total); rollback clean. SDK 33/33; same-valid-JWT deactivation 8 before + 8 after passed; cleanup user confirmed. These are historical test results, not guarantees of future changes.
-- Genuine overlapping transaction tests deferred: dblink connection authentication blocked; do not claim passed. Full activation/worker concurrency pending.
+- Hosted dblink concurrency was deferred due to connection authentication. See the later Phase 1F.2 and Batches B/C checkpoints for independent transaction results and remaining races.
 - 0019 submit_attendance(p_status,p_mix_status,p_leave_type): authenticated-only definer, department then caller profile FOR SHARE, eligibility recheck, named attendance_user_date_uq upsert, server identity/date, own response fields. Corrected phase1f1_submit_attendance.sql success marker observed, nine residue counts user confirmed zero. Catalog/docs housekeeping mixed with 0020 changes.
 
 ## Phase 1F.2 checkpoint
@@ -39,8 +39,14 @@ Migration 0020 is applied on disposable project `yqljstuvhnzamgflnytr` and is im
 - Push subscriptions accept only supported provider HTTPS endpoints, preserve history on removal and reject ownership/key changes for any previously recorded endpoint. The later delivery worker must enforce the provider allowlist at send time, disable redirects, and restrict private, loopback, link-local and reserved destinations at egress. No delivery worker ships in Batch A.
 - Migration 0021 is applied to `yqljstuvhnzamgflnytr` and is now immutable. Both activation Edge Functions are ACTIVE. Hosted catalog 22/22, rollback SQL 37/37, and genuine SDK 59/59 passed with exit code 0. Independent issuance denial and HTTP 429 probes passed. All 13 residue counts were zero after scoped cleanup. Hosted transport fault injection and the previous genuine expired-signed-JWT check remain deferred. See `docs/V4_DATABASE_VERIFICATION.md` for coverage.
 
+## Batches B/C integration and notification automation
+
+0022 adds a service-only notification queue and the `send-attendance-notifications` Edge worker. The queue deduplicates by subscription, MYT date and type. The worker checks scheduling, membership, subscription and pending status before sending. It encrypts with VAPID, pins validated public IPv4 destinations and disables redirects. The disposable worker is ACTIVE at version 4. Deno-native TCP/TLS pinned transport reached both fictional provider endpoints while rejecting unsafe URLs. Cron remains off because the hosted `postgres` role cannot remove client privileges on the `supabase_admin`-owned pg_net queue. No credential-bearing request entered that queue. Supabase documents these ACLs as managed and does not support per-project changes. The preferred replacement is the disabled GitHub Actions scheduler, which calls the same worker with environment secrets and never uses pg_net.
+
+The frontend integration contract now describes the native Auth and activation flow, current RPCs, public Vite variables, PWA opt-in, and logical notification destinations. The 31-assertion disposable smoke runner needs a fictional administrator and isolated department. Local suites and the hosted 31-assertion integration smoke passed, including two hosted overlapping transaction checks. All 13 fixture residue counts were zero. Supabase Cron stays off. The GitHub fallback requires organizer and maintainer approval, environment setup, and the workflow on the default branch. Real device delivery remains pending frontend integration. See `docs/V4_DATABASE_VERIFICATION.md` for the exact commands and cleanup.
+
 ## Remaining roadmap
-Next: 1F.7 mutation integration; 2B full deployment verification; 3 frontend async API/auth integration; 4 PWA/Web Push; 5 QA. Prioritize complete registration -> activation -> attendance -> admin view flow, then reminders. No production deployment until explicitly approved.
+Next: after approval, configure the disposable GitHub Actions environment and enable the fallback on the default branch. Keep Supabase Cron off. Frontend API integration can continue while browser delivery is pending. Prioritize complete registration -> activation -> attendance -> admin view flow, then reminders. No production deployment until explicitly approved.
 
 ## Verification commands (only after approval)
 `npx supabase migration list --remote=yqljstuvhnzamgflnytr`

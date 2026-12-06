@@ -232,3 +232,57 @@ Before the last command, provision confirmed fictional Auth users `batch-a-sdk-a
 Run catalog SQL with the owner because the CLI read-only role filters the information_schema column-grant rows. Require the SQL marker, catalog summary, SDK exit code 0, and `SUITE PASSED: phase1f_batch_a_runtime (59 assertions)`. Two concurrent Edge redemptions must produce one winner. Provider fault cases and independent database lock tests remain separate from static and mocked checks.
 
 For cleanup on success or failure, stop calls and wait for in-flight work. Delete only the captured fixture rows in FK order, including any notifications before subscriptions and activation codes, settings, attendance and cutoff rows before profiles. Delete fixture departments last, then delete the three captured Auth identities by UUID after verifying their emails. Confirm all 12 fixture residue categories are zero and verify the private budget separately. The budget is a global runtime counter. Preserve it when other traffic exists. In an isolated disposable run, capture its baseline before the SDK suite and restore that baseline after requests settle. The SQL suite changes the budget only inside its rollback transaction.
+
+### Batches B/C (0022, disposable backend verified; fallback disabled)
+
+Native PostgreSQL 17 on loopback applied 0001?0022 with local Auth stubs. The notification suite passed 29/29. Three additional tests used genuinely overlapping transactions. An enqueue waited on a duplicate and inserted nothing after the first transaction committed. Separate workers used SKIP LOCKED to claim different rows. A duplicate finish waited and was rejected after the first completion committed. PGlite also passed the 37 Batch A SQL assertions and 22 catalog checks with zero rows across the 13 residue categories. The final transport suite passed 11/11 and worker authorization/dispatch mocks passed 4/4. Strict TypeScript, real local VAPID signing and encryption, SQL and Node syntax checks passed.
+
+Hosted 0022 was the sole dry-run migration and is applied to `yqljstuvhnzamgflnytr`. Catalog 22/22, notification rollback SQL 29/29, Batch A rollback SQL 37/37, and Phase 1F.2 rollback SQL 48/48 passed. The 31-assertion genuine frontend-path smoke passed with exit code 0. Two hosted overlapping transactions confirmed disjoint worker claims and rejection of a replayed completion after a real lock wait. Overlapping enqueue deduplication was verified locally.
+
+The disposable worker is ACTIVE at version 4 with gateway JWT verification disabled and application-level scheduler authorization. Missing and wrong keys returned 401, GET returned 405, and the authorized empty POST returned 200. The worker/VAPID names and two Vault entries are configured. The disposable VAPID contact is fictional. Use a monitored contact before production.
+
+The first hosted transport failed closed at TLS. The replacement dials the checked literal IP with Deno TCP and starts TLS using the provider hostname, with certificate checks enabled. The hosted worker blocked a loopback URL and a provider lookalike before egress, encrypted the two fictional provider requests, and received 404 and 410 from the allowed Google and Mozilla endpoints. Both expired fixture devices were disabled. Mixed public/private DNS, TLS mismatch, and redirect rejection were covered by local transport tests. No controlled live browser subscription or hosted redirect/mismatched-certificate endpoint was available.
+
+The scheduler transaction failed closed with `SCHEDULER_SECRET_SURFACE_NOT_PRIVATE`. The newly installed pg_net queue is accessible to client roles by default. Its owner is `supabase_admin`, and the hosted `postgres` role lacks grant authority. The guarded revoke and scheduling transaction rolled back. Vault reads are denied to client roles. No Cron job was created and no worker credential entered the pg_net request queue. Supabase documents that these extension grants cannot be changed per hosted project. Keeping the schema outside the Data API and limiting database login roles reduces access but preserves the shared queue ACL. The selected fallback keeps worker credentials out of pg_net. Keep Supabase Cron disabled. [Supabase pg_net privilege guidance](https://supabase.com/kb/troubleshooting/revoking-access-to-pg_net-objects-has-no-effect-0bbc16)
+
+Both captured fictional Auth identities and their scoped records were removed. All 13 residue counts were zero. The Cron job and network request queue counts were zero. The Phase 1F.2 expired-signed-JWT case, hosted activation fault injection, and browser delivery remain deferred.
+
+For an approved replay, keep the scheduler paused and isolate the fixtures from frontend accounts. Migration 0022 is already applied on disposable. The commands below show the original deployment and verification sequence.
+
+```powershell
+$env:DO_NOT_TRACK = '1'
+npx.cmd supabase@3.5.0 migration list --remote=yqljstuvhnzamgflnytr
+npx.cmd supabase@3.5.0 db push --remote=yqljstuvhnzamgflnytr --dry-run
+npx.cmd supabase@3.5.0 db push --remote=yqljstuvhnzamgflnytr --yes
+npx.cmd supabase@3.5.0 db query --remote=yqljstuvhnzamgflnytr --yes --file supabase/tests/phase2a_catalog_verification.sql
+npx.cmd supabase@3.5.0 db query --remote=yqljstuvhnzamgflnytr --yes --file supabase/tests/phase1f_notifications.sql
+npx.cmd supabase@3.5.0 functions deploy send-attendance-notifications --remote=yqljstuvhnzamgflnytr --use-api --no-verify-jwt --yes
+npx.cmd supabase@3.5.0 functions list --remote=yqljstuvhnzamgflnytr
+```
+
+Required Edge values are `HADIR_PUSH_WORKER_KEY` (32 random bytes encoded as unpadded base64url), `HADIR_VAPID_PUBLIC_KEY`, `HADIR_VAPID_PRIVATE_KEY`, and `HADIR_VAPID_SUBJECT` (a monitored `mailto:` address). The worker uses hosted `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. Only the VAPID public key is shared with the frontend. Keep the VAPID pair stable after subscriptions exist. In Vault set `hadir_push_worker_key` to the same worker credential and `hadir_push_anon_key` to the disposable gateway key. Use the dashboards or securely provision these through the maintainer's secret manager.
+
+For the frontend-path smoke, provision confirmed fictional Auth user `batch-b-smoke-admin@internal.hadir.example` and record its native UUID. Create an active isolated department with settings and its one active, activated admin profile. Start with no attendance or registration requests for this fixture. Do not run across MYT midnight. Run:
+
+```powershell
+node --env-file=supabase/poc/auth-v4/.env supabase/poc/auth-v4/run-batch-b-smoke.mjs yqljstuvhnzamgflnytr
+```
+
+Require exit 0 and `SUITE PASSED: phase1f_batch_b_smoke (31 assertions)`. The runner verifies registration, code-only authentication, personal MC detail, shared masking, own-only raw data, same-day edits, dashboard aggregates, deactivation and restoration with a fresh native session. Capture the printed fictional request ID. Before cleanup, retrieve the employee Auth UUID through the actor's exact request and reserved email, including partially provisioned requests. Follow Phase 1F.2's scoped FK cleanup and verify all 13 residue categories. Restore the redemption budget baseline only on an isolated disposable run.
+
+### Disposable scheduler fallback (GitHub Actions, opt-in)
+
+The workflow `.github/workflows/hadir-disposable-notifications.yml` targets only the disposable worker. It takes the same worker key as `x-hadir-worker-key` and uses the disposable project key as `apikey`. The runner needs neither a service-role credential nor a VAPID private key. The repository guard, default-branch guard, and missing-by-default enable variable keep the feature branch inert. There is no checkout, webhook receiver, externally controlled URL, repository token permission, or redirect following.
+
+Local verification uses `node --test supabase/tests/notification_scheduler.test.mjs`. All eight scheduler tests and actionlint passed. The tests run the workflow's actual inline script against mocked responses without any credentials or network calls. The worker, migration, and frontend API contract are unchanged by the scheduler.
+
+GitHub polls at minutes 02, 07, ..., 57 hourly. The database owns the MYT clock and department settings. The 15-minute enqueue window catches ordinary missed or late ticks. An outage beyond that window can skip an event, and old queued work expires under the worker's 45-minute delivery window. One repository concurrency group prevents overlapping scheduled and manual runs without canceling an active run. One run makes at most four sequential batches of 12 with a per-request timeout and a five-minute job limit. Deduplication and claim fencing remain in Postgres. The workflow can report worker invocation and finalization counts independently of browser delivery. GitHub can delay or drop scheduled events. [GitHub scheduling and default-branch rules](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
+
+After separate permission to enable live delivery:
+
+1. Confirm the organizer permits the automation under the event's onboarding rules and get repository administrator approval. The public competition listing requires the repository and a live link and does not specify GitHub Actions policy. The default branch observed during preparation was `main`. [Competition listing](https://hackathon.ilmu.ai/competitions/2)
+2. In GitHub **Settings > Environments**, create `hadir-disposable-notifications` and restrict deployment branches to `main`. Add environment secrets `HADIR_DISPOSABLE_WORKER_KEY` (the existing disposable Edge worker key) and `HADIR_DISPOSABLE_SUPABASE_API_KEY` (the disposable publishable or legacy anon key). Transfer from the approved private secret source directly into GitHub Secrets. Keep values out of shell arguments, logs, files and repository variables. Leave the Supabase Cron job absent and the unused Vault entries idle.
+3. Review and merge the workflow to `main`. Then set repository Actions variable `HADIR_DISPOSABLE_SCHEDULER_ENABLED` to lowercase `true`. Run **HADIR disposable notifications > Run workflow** on `main`, inspect the aggregate result, and confirm a subsequent scheduled invocation. Previously verified worker authentication and transport results are documented above. For real device acceptance, use a consenting fictional browser subscription.
+4. To pause, set the enable variable to `false` or remove it and wait for an in-flight run to finish. Observe the queue and remove only approved fixtures.
+
+Worker policy: poll once per minute, enqueue within 15 minutes of each MYT schedule, and permit delivery within 45 minutes on the same MYT day. Each claim leases a row for two minutes and allows up to three attempts. Safe DNS failures and explicit retryable HTTP responses use 2/5 minute minimum delays. An abandoned claim or ambiguous connection outcome fails closed. HTTP 404/410 disables the subscribed endpoint without deleting its history. The Edge worker rechecks eligibility after DNS and directly before creating the encrypted request. A committed eligibility change after that recheck cannot recall an in-flight push. Outbound delivery uses checked IPv4 A answers, a pinned literal IP, provider TLS identity and Host, and zero redirects. Confirm the hosted runtime can connect using this transport before enabling scheduling.
