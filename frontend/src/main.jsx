@@ -19,6 +19,7 @@ import NavBar from './components/NavBar'
 import Login from './pages/Login'
 import Home from './pages/Home'
 import TeamAvailability from './pages/TeamAvailability'
+import History from './pages/History'
 import IntegrationProfile from './pages/IntegrationProfile'
 import EmployeeAttendance from './pages/EmployeeAttendance'
 import Manage from './pages/Manage'
@@ -96,6 +97,11 @@ ReactDOM.createRoot(
             <Route
               path="team"
               element={<TeamAvailability />}
+            />
+
+            <Route
+              path="history"
+              element={<History />}
             />
 
             <Route

@@ -9,6 +9,7 @@ import { useAuth } from '../lib/auth'
 import {
   House,
   Users,
+  History,
   UserRound,
   Settings,
 } from 'lucide-react'
@@ -16,6 +17,7 @@ import {
 const SHARED_TABS = [
   { to: '/', label: 'Home', icon: House },
   { to: '/team', label: 'Team', icon: Users },
+  { to: '/history', label: 'History', icon: History },
   { to: '/profile', label: 'Profile', icon: UserRound },
 ]
 
