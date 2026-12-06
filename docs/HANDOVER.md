@@ -3,9 +3,9 @@
 ## Project and baseline
 Repository: https://github.com/mhziiiq/Hadir. Windows VS Code, Node 24, Supabase CLI 3.5.0, hosted-only workflow. React/Vite frontend with existing employee/admin branches and mock APIs; integration pending. Member 3 owns backend. Deadline previously stated as 8 Dec 2026 11:59 AM MYT; confirm organizer rules before using another coding assistant.
 
-Local Git checkpoint: `c39dbed` on `feature/backend` and its local upstream reference. It contains 0019 and its acceptance suite. Phase 1F.2 files, catalog/API updates and diagnostics are working-tree changes. Preserve unrelated changes.
+Backend release candidate: `7a86901440efbc9229c74b5b7ebc8c2382009f2b` on `origin/feature/backend`. Unrelated diagnostics and document changes are outside the release.
 
-Disposable project `yqljstuvhnzamgflnytr`: migrations 0001?0020 applied. The original hosted project is outside this checkpoint. Public signup and anonymous auth were disabled on the disposable project during the Auth PoC. The hosted Data API rejected the private schema with `PGRST106`. Remote writes require approval.
+Disposable project `yqljstuvhnzamgflnytr` has migrations 0001 through 0022 applied. The original hosted project remains outside the verified environment. Public signup and anonymous auth were disabled on the disposable project during the Auth PoC. The hosted Data API rejected the private schema with `PGRST106`. Remote writes require approval.
 
 ## Architecture and requirements
 Seven tables: departments, profiles, settings, attendance, activation_codes, push_subscriptions, notification_log, plus native auth.users. Private helpers in hadir_internal. Eligible = active, activated profile in active department. Admins included in eligible attendance roster. No department transfers, admin appointment UI, historical edits, permanent employee deletion or CSV MVP. Maintainer provisions admins; email/password admin auth is provisional.
@@ -46,7 +46,7 @@ Migration 0020 is applied on disposable project `yqljstuvhnzamgflnytr` and is im
 The frontend integration contract now describes the native Auth and activation flow, current RPCs, public Vite variables, PWA opt-in, and logical notification destinations. The 31-assertion disposable smoke runner needs a fictional administrator and isolated department. Local suites and the hosted 31-assertion integration smoke passed, including two hosted overlapping transaction checks. All 13 fixture residue counts were zero. Supabase Cron stays off. The GitHub fallback requires organizer and maintainer approval, environment setup, and the workflow on the default branch. Real device delivery remains pending frontend integration. See `docs/V4_DATABASE_VERIFICATION.md` for the exact commands and cleanup.
 
 ## Remaining roadmap
-Next: after approval, configure the disposable GitHub Actions environment and enable the fallback on the default branch. Keep Supabase Cron off. Frontend API integration can continue while browser delivery is pending. Prioritize complete registration -> activation -> attendance -> admin view flow, then reminders. No production deployment until explicitly approved.
+D1 prepared the [production release runbook](BACKEND_SETUP.md). The runbook includes the coordinated merge order, static-only cache upgrade gate, and disposable browser acceptance matrix. The original project baseline, merged frontend integration, and approved live scheduler are pending. Continue integration and browser verification on disposable first.
 
 ## Verification commands (only after approval)
 `npx supabase migration list --remote=yqljstuvhnzamgflnytr`
