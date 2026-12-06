@@ -1,5 +1,14 @@
 
-import { STATUS_LABELS, WORK_STATUSES } from '../lib/api'
+const WORK_STATUSES = ['WIO', 'WOO', 'WFH']
+
+const STATUS_LABELS = {
+  WIO: 'Working in Office',
+  WOO: 'Working Out of Office',
+  WFH: 'Working from Home',
+  Mix: 'Different AM and PM arrangements',
+  'On Leave': 'Annual, emergency or other leave',
+  MC: 'Medical Leave',
+}
 
 // One selectable row per status.
 export function StatusRow({ status, selected, onSelect }) {
@@ -35,8 +44,9 @@ export function StatusRow({ status, selected, onSelect }) {
   )
 }
 
-// Full list of six statuses.
-// Mix and On Leave trigger conditional inputs handled by the parent.
+// Full list of six attendance statuses.
+// Mix triggers AM/PM selection.
+// On Leave triggers leave-type selection.
 export default function StatusList({ selected, onSelect }) {
   return (
     <div className="space-y-2">

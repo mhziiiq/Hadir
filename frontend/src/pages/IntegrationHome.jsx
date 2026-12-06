@@ -1,6 +1,16 @@
+
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ShieldCheck, Building2, UserRound, LogOut, UsersRound, ChevronRight } from 'lucide-react'
+import {
+    ShieldCheck,
+    Building2,
+    UserRound,
+    LogOut,
+    UsersRound,
+    ChevronRight,
+    ClipboardCheck,
+} from 'lucide-react'
+
 import { useAuth } from '../lib/auth'
 import AppHeader from '../components/AppHeader'
 
@@ -30,6 +40,7 @@ export default function IntegrationHome() {
             />
 
             <main className="max-w-md mx-auto p-4 space-y-4">
+
                 <section className="rounded-2xl bg-white p-6 shadow-sm text-center">
                     <ShieldCheck
                         size={48}
@@ -48,8 +59,12 @@ export default function IntegrationHome() {
                 <section className="rounded-2xl bg-white p-5 shadow-sm space-y-4">
                     <div className="flex items-center gap-3">
                         <UserRound className="text-teal-600" />
+
                         <div>
-                            <p className="text-xs text-slate-500">Account role</p>
+                            <p className="text-xs text-slate-500">
+                                Account role
+                            </p>
+
                             <p className="font-semibold">
                                 {isAdmin ? 'Administrator' : 'Employee'}
                             </p>
@@ -58,11 +73,16 @@ export default function IntegrationHome() {
 
                     <div className="flex items-center gap-3">
                         <Building2 className="text-teal-600" />
+
                         <div>
-                            <p className="text-xs text-slate-500">Department</p>
+                            <p className="text-xs text-slate-500">
+                                Department
+                            </p>
+
                             <p className="font-semibold">
                                 {user.department}
                             </p>
+
                             <p className="text-xs text-slate-500">
                                 {user.department_code}
                             </p>
@@ -76,16 +96,50 @@ export default function IntegrationHome() {
                     </p>
 
                     <p className="mt-1 text-xs leading-relaxed text-teal-700">
-                        Authentication is connected to Supabase.
-                        Attendance and remaining features
-                        will be enabled as backend integration progresses.
+                        Authentication, employee management and
+                        attendance are connected to Supabase.
+                        Dashboard, team availability, history,
+                        settings and notifications will be enabled
+                        as backend integration progresses.
                     </p>
                 </section>
 
+                <Link
+                    to="/attendance"
+                    className="flex items-center gap-3 rounded-2xl bg-white p-4 shadow-sm text-teal-700"
+                >
+                    <ClipboardCheck size={24} />
+
+                    <div className="flex-1">
+                        <p className="font-semibold">
+                            My Attendance
+                        </p>
+
+                        <p className="text-xs text-slate-500">
+                            Submit or update today's work status
+                        </p>
+                    </div>
+
+                    <ChevronRight size={18} />
+                </Link>
+
                 {isAdmin && (
-                    <Link to="/manage" className="flex items-center gap-3 rounded-2xl bg-white p-4 shadow-sm text-teal-700">
+                    <Link
+                        to="/manage"
+                        className="flex items-center gap-3 rounded-2xl bg-white p-4 shadow-sm text-teal-700"
+                    >
                         <UsersRound size={24} />
-                        <div className="flex-1"><p className="font-semibold">Manage</p><p className="text-xs text-slate-500">Department administration</p></div>
+
+                        <div className="flex-1">
+                            <p className="font-semibold">
+                                Manage
+                            </p>
+
+                            <p className="text-xs text-slate-500">
+                                Department administration
+                            </p>
+                        </div>
+
                         <ChevronRight size={18} />
                     </Link>
                 )}
@@ -103,6 +157,7 @@ export default function IntegrationHome() {
                     className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-red-200 bg-white font-semibold text-red-600 disabled:opacity-50"
                 >
                     <LogOut size={18} />
+
                     {busy ? 'Signing out...' : 'Sign out'}
                 </button>
             </main>

@@ -1,3 +1,4 @@
+
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import {
@@ -14,6 +15,7 @@ import Login from './pages/Login'
 import IntegrationHome from './pages/IntegrationHome'
 import Manage from './pages/Manage'
 import Team from './pages/Team'
+import EmployeeAttendance from './pages/EmployeeAttendance'
 
 import './index.css'
 import './lib/pwa'
@@ -50,7 +52,10 @@ ReactDOM.createRoot(document.getElementById('root')).render(
         <BrowserRouter>
             <AuthProvider>
                 <Routes>
-                    <Route path="/login" element={<Login />} />
+                    <Route
+                        path="/login"
+                        element={<Login />}
+                    />
 
                     <Route
                         path="/"
@@ -61,8 +66,37 @@ ReactDOM.createRoot(document.getElementById('root')).render(
                         }
                     />
 
-                    <Route path="/manage" element={<RequireAuth><RequireAdmin><Manage /></RequireAdmin></RequireAuth>} />
-                    <Route path="/manage/members" element={<RequireAuth><RequireAdmin><AccountTeam /></RequireAdmin></RequireAuth>} />
+                    <Route
+                        path="/attendance"
+                        element={
+                            <RequireAuth>
+                                <EmployeeAttendance />
+                            </RequireAuth>
+                        }
+                    />
+
+                    <Route
+                        path="/manage"
+                        element={
+                            <RequireAuth>
+                                <RequireAdmin>
+                                    <Manage />
+                                </RequireAdmin>
+                            </RequireAuth>
+                        }
+                    />
+
+                    <Route
+                        path="/manage/members"
+                        element={
+                            <RequireAuth>
+                                <RequireAdmin>
+                                    <AccountTeam />
+                                </RequireAdmin>
+                            </RequireAuth>
+                        }
+                    />
+
                     <Route
                         path="*"
                         element={<Navigate to="/" replace />}
