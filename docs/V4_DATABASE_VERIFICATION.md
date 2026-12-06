@@ -161,3 +161,43 @@ Consequently: **migration 0017 (USAGE grant) is unnecessary and not created**; t
 # Directory RPC Defect & Correction (Phase 2A, 6 December 2026)
 
 Runtime-confirmed defect: `department_directory()` employee branch omitted `p.is_active`, exposing previously-activated-deactivated members to eligible employees (evidence: 5 rows incl. deactivated Farah; expected 4). Corrective forward-only migration **0017** prepared (NOT deployed): `create or replace` with `hador_is_eligible_admin() OR (p.is_active AND p.activated_at IS NOT NULL)`. All security properties preserved; migrations 0001–0016 untouched. The other four read RPCs audited clean (history retention of deactivated members is intended V4 behaviour). The 1C suite now covers all three member lifecycle states plus admin full-roster visibility (82 assertions); 1E validated unchanged (E10/E14/E19 unaffected). B1.4 diagnostic false-negatives were infrastructure artefacts (owner-role helper calls without JWT claims). Full runtime verification of 0017 pending deployment approval.
+
+
+---
+
+# Phase 1F.1 ? submit_attendance: ACCEPTED (runtime)
+
+**Date:** 6 December 2026 ? **Result:** migration 0019 deployed (19/19 on disposable); `phase1f1_submit_attendance.sql` **all assertions passed**; all nine rollback verification counts confirmed **zero** (profiles, attendance, settings, departments, notification_log, push_subscriptions, activation_codes, auth.users, tests schema). Overlapping-transaction verification remains deferred (T-series).
+
+### Phase 1F.2 employee management (accepted on disposable)
+
+Migration 0020 is applied on `yqljstuvhnzamgflnytr`. The hosted Data API returned HTTP 406 with `PGRST106` for `hadir_internal`. `register-employee` version 1 is ACTIVE with gateway `verify_jwt=false`. The handler verifies user JWTs and administrator eligibility before provisioning.
+
+| Verification | Result |
+| --- | --- |
+| Catalog | 22/22 passed |
+| Rollback-safe employee management SQL | 48/48 passed |
+| Local mocked Edge scenarios | 9/9 passed |
+| Hosted Edge and genuine SDK | 95/95 passed, exit code 0, marker `SUITE PASSED: phase1f2_runtime (95 assertions)` |
+| Independent database transactions | 3/3 passed |
+| Residue after SQL rollback and after SDK fixture cleanup | All 12 counts zero |
+
+The SDK run verified concurrent same-key convergence, stable replay, changed-payload conflict, duplicate names, identity provenance and recovery. The recovery cases staged real committed reservation, Auth creation and finalization states and replayed through Edge. Hosted transport fault injection was outside that coverage. Owner inspection found six reservations, five verified finalized profiles and one deliberately spoofed unfinished Auth identity with no profile.
+
+Missing and invalid JWTs and an authenticated employee were denied. A separate malformed Authorization request returned 401 and left no reservation. The genuine expired-signed-JWT case is deferred. The earlier runner retained tokens only in memory and removed the fixtures after testing. A new token would need to age through its configured lifetime. No signing or global Auth configuration was changed. For the deferred test, use a fictional eligible administrator's genuine token after its recorded expiry, submit a fresh request ID, require 401, and independently verify zero new Auth identities, profiles and reservations.
+
+The lifecycle tests confirmed that the original native session, a session established while inactive, and the original session after a successful native refresh remained blocked after reactivation. A fresh native session restored HADIR access and could read preserved attendance. The cutoff controls HADIR application access. Native refresh remains governed by Supabase Auth.
+
+Independent hosted SQL transactions observed a lock wait and post-lock rejection in each case:
+
+1. Employee management waited on an administrator profile update, then denied once the administrator became ineligible.
+2. Registration reservation waited on the same administrator eligibility change, then denied.
+3. Attendance submission waited on employee deactivation, then denied without replacing the employee's prior submission.
+
+Those are the three verified transaction races. Other deferred cases, including overlapping same-day attendance upserts and future activation or push worker races, remain unverified.
+
+The SDK cleanup removed the dedicated fixture department, related rows, and all eight captured Auth identities, including the unfinished spoof. A separate owner-scoped read verified zero departments, profiles, settings, attendance, activation codes, push subscriptions, notification log, Auth users, tests schema, registration requests, session cutoffs and Auth sessions. The checkpoint recheck returned zero for all 12 again.
+
+To rerun after approval, use the disposable project only. Provision the two confirmed fictional Auth identities `f2-runtime-admin@internal.hadir.example` and `f2-runtime-employee@internal.hadir.example` and create active, activated profiles and settings in a dedicated department with no previous fixture state. Run `node supabase/poc/auth-v4/run-phase1f2.mjs yqljstuvhnzamgflnytr` with the disposable credential variables supplied securely in process. Capture the original fixture Auth UUIDs and Auth rows matched by reserved email before removing the ledger. On success or failure, remove scoped application and private rows in FK order, then hard-delete only the captured fictional Auth identities and recheck all 12 counts.
+
+Caller access review for 0020 covers five read RLS policies, the five masked or personal read RPCs and `submit_attendance`. These use the cutoff-aware eligibility helpers. The three employee management RPCs and the three registration service RPCs check the cutoff in the lock-and-authorize path. Legacy active and scope helpers enforce it as well. `auth.uid()` and the internal identity wrapper continue to identify callers. The masked roster keeps lifecycle-based target membership. The registration Edge Function is the only existing production Edge authorization path.

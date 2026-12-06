@@ -17,25 +17,58 @@ rls_flags as (
 policies as (
   select tablename, policyname from pg_policies where schemaname = 'public'
 ),
+expected_execute(signature, role_name) as (
+  values
+    ('hadir_internal.hadir_auth_uid()', 'authenticated'),
+    ('hadir_internal.hadir_current_department_id()', 'authenticated'),
+    ('hadir_internal.hadir_current_role()', 'authenticated'),
+    ('hadir_internal.hadir_is_active_admin()', 'authenticated'),
+    ('hadir_internal.hadir_is_active_department()', 'authenticated'),
+    ('hadir_internal.hadir_is_active_profile()', 'authenticated'),
+    ('hadir_internal.hadir_is_eligible()', 'authenticated'),
+    ('hadir_internal.hadir_is_eligible_admin()', 'authenticated'),
+    ('public.department_attendance(date)', 'authenticated'),
+    ('public.department_attendance_summary()', 'authenticated'),
+    ('public.department_attendance_history(date,date,text)', 'authenticated'),
+    ('public.personal_attendance(date,date)', 'authenticated'),
+    ('public.department_directory()', 'authenticated'),
+    ('public.submit_attendance(text,text[],text)', 'authenticated'),
+    ('public.update_employee_name(uuid,text)', 'authenticated'),
+    ('public.deactivate_employee(uuid)', 'authenticated'),
+    ('public.reactivate_employee(uuid)', 'authenticated'),
+    ('public.reserve_employee_registration(uuid,text,uuid,text)', 'service_role'),
+    ('public.reconcile_employee_registration(uuid,text,uuid,text)', 'service_role'),
+    ('public.finalize_employee_registration(uuid,text,uuid,text)', 'service_role')
+),
 funcs as (
-  select n.nspname as schema, p.proname,
+  select p.oid, n.nspname as schema, p.proname,
          pg_get_userbyid(p.proowner) as owner,
          p.prosecdef as definer,
          exists (select 1 from unnest(coalesce(p.proconfig, '{}')) o
-                  where o in ('search_path=', 'search_path=""'))
-           as empty_search_path
+                 where o in ('search_path=', 'search_path=""')) as empty_search_path,
+         p.proacl, p.proowner
   from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-  where (n.nspname = 'hadir_internal')
-     or (n.nspname = 'public' and p.proname in
-         ('department_attendance','department_attendance_summary',
-          'department_attendance_history','personal_attendance',
-          'department_directory'))
+  where n.nspname = 'hadir_internal'
+     or (n.nspname = 'public' and (
+          p.proname = 'register_employee' or
+          exists (select 1 from expected_execute e where e.signature like ('public.' || p.proname || '(%'))))
 ),
-exec_grants as (
-  select grantee, routine_name
-  from information_schema.routine_privileges
-  where routine_schema in ('public','hadir_internal')
-    and grantee in ('authenticated','anon','public','service_role')
+expected_acl as (
+  select to_regprocedure(signature)::oid as oid, role_name from expected_execute
+),
+effective_execute as (
+  select f.oid, r.role_name
+  from funcs f cross join (values ('anon'), ('authenticated'), ('service_role')) r(role_name)
+  where has_function_privilege(r.role_name, f.oid, 'EXECUTE')
+  union all
+  select f.oid, 'PUBLIC'
+  from funcs f cross join lateral aclexplode(coalesce(f.proacl, acldefault('f', f.proowner))) a
+  where a.grantee = 0 and a.privilege_type = 'EXECUTE'
+),
+private_tables as (
+  select c.oid, c.relname, c.relrowsecurity, c.relforcerowsecurity, c.relacl, c.relowner
+  from pg_class c join pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = 'hadir_internal' and c.relkind = 'r'
 ),
 col_privs as (
   select column_name
@@ -47,7 +80,7 @@ tab_privs as (
   select table_name, grantee
   from information_schema.table_privileges
   where table_schema = 'public'
-    and grantee in ('authenticated','anon','public')
+    and grantee in ('authenticated','anon','PUBLIC')
 ),
 fks as (
   select conname, array_length(conkey, 1) as ncols
@@ -69,9 +102,36 @@ checks as (
          'All seven application tables exist in public schema'::text as description,
          'activation_codes, attendance, departments, notification_log, profiles, push_subscriptions, settings'::text as expected,
          (select coalesce(string_agg(tablename, ', ' order by tablename), '<none>')
-          from pub_tables where tablename in ('activation_codes','attendance','departments','notification_log','profiles','push_subscriptions','settings')) as actual,
-         (select count(*) from pub_tables
-          where tablename in ('activation_codes','attendance','departments','notification_log','profiles','push_subscriptions','settings')) = 7 as passed
+          from pub_tables) as actual,
+         (select string_agg(tablename, ', ' order by tablename) from pub_tables)
+           = 'activation_codes, attendance, departments, notification_log, profiles, push_subscriptions, settings' as passed
+
+  union all
+  select 'V1c', 'Exact private infrastructure table inventory and RLS',
+         'employee_registration_requests, employee_session_cutoffs, both RLS enabled',
+         (select string_agg(relname, ', ' order by relname) from private_tables),
+         (select string_agg(relname, ', ' order by relname)
+              = 'employee_registration_requests, employee_session_cutoffs'
+             and bool_and(relrowsecurity and not relforcerowsecurity) from private_tables)
+           and not exists (select 1 from pg_policies where schemaname = 'hadir_internal')
+
+  union all
+  select 'V1d', 'Private infrastructure tables have owner-only access',
+         'No client/service table or column privileges and no PUBLIC ACL',
+         (select count(*)::text || ' private tables checked' from private_tables),
+         not exists (
+           select 1 from private_tables t
+           cross join lateral aclexplode(coalesce(t.relacl, acldefault('r', t.relowner))) acl
+           where acl.grantee = 0
+         )
+         and not exists (
+           select 1 from private_tables t
+           cross join (values ('anon'), ('authenticated'), ('service_role')) r(role_name)
+           where has_table_privilege(r.role_name, t.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
+              or has_any_column_privilege(r.role_name, t.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+         )
+         and not has_schema_privilege('authenticated', 'hadir_internal', 'USAGE')
+         and not has_schema_privilege('anon', 'hadir_internal', 'USAGE')
 
   union all
   -- V1b: masked view exists
@@ -117,58 +177,42 @@ checks as (
          (select count(*) = 1 from pg_namespace where nspname = 'hadir_internal')
 
   union all
-  -- V5b: the eleven internal helper functions
-  select 'V5b', 'hadir_internal contains the 11 helper functions',
-         'hadir_* 8 authz helpers + mix_valid, my_today, working_days_valid',
-         (select coalesce(string_agg(proname, ', ' order by proname), '<none>')
-          from funcs where schema = 'hadir_internal'),
-         (select coalesce(string_agg(proname, ', ' order by proname), '<none>')
-          from funcs where schema = 'hadir_internal')
-           = 'hadir_auth_uid, hadir_current_department_id, hadir_current_role, hadir_is_active_admin, hadir_is_active_department, hadir_is_active_profile, hadir_is_eligible, hadir_is_eligible_admin, mix_valid, my_today, working_days_valid'
+  select 'V5b', 'Exact private helper inventory',
+         'hadir_auth_uid, hadir_current_department_id, hadir_current_role, hadir_is_active_admin, hadir_is_active_department, hadir_is_active_profile, hadir_is_eligible, hadir_is_eligible_admin, lock_employee_admin, lock_registration, mix_valid, my_today, registration_identity, registration_result, session_meets_cutoff, working_days_valid',
+         (select string_agg(proname, ', ' order by proname) from funcs where schema = 'hadir_internal'),
+         (select string_agg(proname, ', ' order by proname) from funcs where schema = 'hadir_internal')
+           = 'hadir_auth_uid, hadir_current_department_id, hadir_current_role, hadir_is_active_admin, hadir_is_active_department, hadir_is_active_profile, hadir_is_eligible, hadir_is_eligible_admin, lock_employee_admin, lock_registration, mix_valid, my_today, registration_identity, registration_result, session_meets_cutoff, working_days_valid'
 
   union all
-  -- V6: function ownership (all postgres)
-  select 'V6', 'All 16 relevant functions owned by postgres',
-         '0 functions with owner <> postgres',
-         (select count(*) filter (where owner <> 'postgres')::text || ' of ' || count(*)::text || ' non-postgres-owned'
-          from funcs),
+  select 'V6', 'HADIR routines owned by postgres',
+         '0 non-postgres-owned routines',
+         (select count(*) filter (where owner <> 'postgres')::text from funcs),
          (select count(*) filter (where owner <> 'postgres') = 0 from funcs)
 
   union all
-  -- V6b: SECURITY DEFINER exactly on the 10 trusted functions
-  select 'V6b', 'SECURITY DEFINER flags (exactly the 13 trusted functions after 0018)',
-         'department_directory, hadir_* 8 authz helpers, personal_attendance',
-         (select coalesce(string_agg(proname, ', ' order by proname), '<none>')
-          from funcs where definer),
-         (select coalesce(string_agg(proname, ', ' order by proname), '<none>')
-          from funcs where definer)
-           = 'department_attendance, department_attendance_history, department_attendance_summary, department_directory, hadir_auth_uid, hadir_current_department_id, hadir_current_role, hadir_is_active_admin, hadir_is_active_department, hadir_is_active_profile, hadir_is_eligible, hadir_is_eligible_admin, personal_attendance'
+  select 'V6b', 'Exact SECURITY DEFINER inventory',
+         'deactivate_employee, department_attendance, department_attendance_history, department_attendance_summary, department_directory, finalize_employee_registration, hadir_auth_uid, hadir_current_department_id, hadir_current_role, hadir_is_active_admin, hadir_is_active_department, hadir_is_active_profile, hadir_is_eligible, hadir_is_eligible_admin, personal_attendance, reactivate_employee, reconcile_employee_registration, reserve_employee_registration, submit_attendance, update_employee_name',
+         (select string_agg(proname, ', ' order by proname) from funcs where definer),
+         (select string_agg(proname, ', ' order by proname) from funcs where definer)
+           = 'deactivate_employee, department_attendance, department_attendance_history, department_attendance_summary, department_directory, finalize_employee_registration, hadir_auth_uid, hadir_current_department_id, hadir_current_role, hadir_is_active_admin, hadir_is_active_department, hadir_is_active_profile, hadir_is_eligible, hadir_is_eligible_admin, personal_attendance, reactivate_employee, reconcile_employee_registration, reserve_employee_registration, submit_attendance, update_employee_name'
 
   union all
-  -- V7: fixed empty search_path on exactly the definer functions.
-  -- PostgreSQL stores an empty search_path in proconfig as either
-  -- 'search_path=' or 'search_path=""' (value-quoted form) depending on
-  -- the DDL path that created the function - BOTH represent an empty
-  -- search_path and are accepted; NULL, missing and non-empty values are
-  -- still rejected (V7 FAILs on any definer function lacking an empty form).
-  select 'V7', 'search_path is empty on exactly the 13 definer functions (0018 added 3) (accepts = and quoted empty forms)',
-         'search_path= or search_path="" on exactly the 13 SECURITY DEFINER functions; none missing; none non-definer',
-         (select count(*) filter (where empty_search_path)::text || ' with empty search_path; ' || count(*) filter (where definer and not empty_search_path)::text || ' definer functions missing it'
-          from funcs),
-         (select count(*) filter (where empty_search_path) = 13
-            and count(*) filter (where definer and not empty_search_path) = 0
-            and count(*) filter (where not definer and empty_search_path) = 0
-          from funcs)
+  select 'V7', 'All SECURITY DEFINER routines have empty search_path',
+         '20 SECURITY DEFINER routines with empty search_path',
+         (select count(*) filter (where definer and empty_search_path)::text from funcs),
+         (select count(*) filter (where definer and empty_search_path) = 20
+            and count(*) filter (where definer and not empty_search_path) = 0 from funcs)
 
   union all
-  -- V8: EXECUTE grants (authenticated-only, 13 routines)
-  select 'V8', 'EXECUTE granted only to authenticated (13 routines)',
-         'authenticated = 13; anon/public/service_role = 0',
-         (select count(*) filter (where grantee = 'authenticated')::text || ' authenticated; ' || count(*) filter (where grantee <> 'authenticated')::text || ' other client/service grants'
-          from exec_grants),
-         (select count(*) filter (where grantee = 'authenticated') = 13
-            and count(*) filter (where grantee <> 'authenticated') = 0
-          from exec_grants)
+  select 'V8', 'Exact effective EXECUTE grants by signature',
+         '17 authenticated, 3 service_role, 0 anon/PUBLIC, old registration signature absent',
+         (select format('%s authenticated, %s service_role, %s anon/PUBLIC',
+            count(*) filter (where role_name = 'authenticated'),
+            count(*) filter (where role_name = 'service_role'),
+            count(*) filter (where role_name in ('anon', 'PUBLIC'))) from effective_execute),
+         to_regprocedure('public.register_employee(uuid,text)') is null
+           and not exists (select * from expected_acl except select * from effective_execute)
+           and not exists (select * from effective_execute except select * from expected_acl)
 
   union all
   -- V9: authenticated profiles column privileges (exact 8 columns)
@@ -185,11 +229,11 @@ checks as (
          (select count(*)::text from information_schema.column_privileges
           where table_schema = 'public' and table_name = 'profiles'
             and column_name = 'provider_email'
-            and grantee in ('authenticated','anon','public')),
+            and grantee in ('authenticated','anon','PUBLIC')),
          (select count(*) = 0 from information_schema.column_privileges
           where table_schema = 'public' and table_name = 'profiles'
             and column_name = 'provider_email'
-            and grantee in ('authenticated','anon','public'))
+            and grantee in ('authenticated','anon','PUBLIC'))
 
   union all
   -- V11: sensitive tables fully locked down
@@ -258,10 +302,10 @@ checks as (
   select 'V17', 'No PUBLIC privileges on any of the seven HADIR tables',
          'public-role privileges = 0',
          (select count(*)::text from tab_privs
-          where grantee = 'public'
+          where grantee = 'PUBLIC'
             and table_name in ('departments','profiles','attendance','settings','notification_log','activation_codes','push_subscriptions')),
          (select count(*) = 0 from tab_privs
-          where grantee = 'public'
+          where grantee = 'PUBLIC'
             and table_name in ('departments','profiles','attendance','settings','notification_log','activation_codes','push_subscriptions'))
 ),
 summary as (

@@ -124,3 +124,106 @@ Returns `TABLE(user_id uuid, name text, role text, is_active boolean, activated 
 - `profiles` uses a **column-level SELECT grant** (0016): `select('*')` may be rejected because it expands to the ungranted `provider_email` column. The frontend must either enumerate permitted columns explicitly or use the `department_directory()` RPC (recommended — it is the masked, supported path).
 - All five read RPCs above are **pending runtime validation**: signatures and response shapes are implemented and statically validated only; verify against the live disposable project in Phase 2 before frontend integration (Phase 3).
 - OD-6 (administrator sign-in method) and OD-9 (MC masking) remain **provisional team decisions**; OD-9 is implemented as the privacy-preserving default (MC → On Leave in all shared reads).
+
+---
+
+# Mutation RPC: `submit_attendance` (Phase 1F.1 — pending runtime validation)
+
+> **Status:** implemented in migration `0019`, statically validated only. Runtime verification pending disposable deployment. Frontend can code against this contract; verify at Phase 2 integration.
+
+## Signature
+
+```sql
+public.submit_attendance(
+  p_status     text,             -- 'WIO' | 'WOO' | 'WFH' | 'Mix' | 'On Leave' | 'MC'
+  p_mix_status text[] default '{}',   -- Mix choices (WIO/WOO/WFH/AL/EL/HL)
+  p_leave_type text  default null     -- leave code, required for 'On Leave'
+)
+returns table (date date, status text, mix_status text[], leave_type text,
+               submitted_at timestamptz, updated_at timestamptz)
+```
+
+**Server-derived (never client-supplied):** user identity, department, attendance date (MYT via `hador_internal.my_today()`), timestamps, actor. Eligibility (active + activated + active department) enforced before any write.
+
+## Behaviour
+
+- **First submission:** inserts; `submitted_at = now()`.
+- **Same-day edit (unlimited):** atomic upsert on `UNIQUE(user_id, date)`; **`submitted_at` preserved**; `updated_at`/`updated_by` refreshed.
+- **Status transitions clear irrelevant fields:** non-Mix → `mix_status = '{}'`; non-On-Leave → `leave_type = NULL`.
+- **Non-working days allowed** (working_days gate reminders only).
+- **Validation:** existing table CHECK constraints (status allowlist incl. Pending rejection, `hador_internal.mix_valid` rules, leave_type rules) — identical rules to the read model.
+- **Historical records:** only `(caller, today)` is ever writable; no path to other users or past dates (admins cannot submit for anyone else).
+
+## Response example
+
+```json
+{ "date": "2026-12-06", "status": "Mix", "mix_status": ["WIO","AL"],
+  "leave_type": null, "submitted_at": "2026-12-06T01:23:45.678+00:00",
+  "updated_at": "2026-12-06T04:56:78.901+00:00" }
+```
+
+## Error contract
+
+| SQLSTATE | Errcode raised | Meaning |
+|---|---|---|
+| 42501 | `AUTHENTICATION_REQUIRED` | no JWT (defence in depth; EXECUTE already revoked for anon) |
+| 42501 | `CALLER_NOT_ELIGIBLE` | inactive / unactivated / inactive-department caller |
+| 23514 | `VALIDATION_FAILED: <constraint message>` | status/Mix/leave validation (maps CHECK violations; `Pending`/unknown statuses and invalid Mix rejected here) |
+| 23505 | `ATTENDANCE_ALREADY_RECORDED` | unique violation (unexpected: upsert handles same-day edits) |
+
+## Frontend usage (Supabase JS)
+
+```js
+const { data, error } = await supabase.rpc('submit_attendance', {
+  p_status: 'Mix',
+  p_mix_status: ['WIO', 'AL'],   // omit for non-Mix (default [])
+  // p_leave_type: 'AL',         // required for 'On Leave' only
+})
+if (error) {
+  // error.message contains the errcode; map 42501 → session/eligibility,
+  // 23514 → validation (show field errors)
+} else {
+  // data[0]: the caller's own saved record (own timestamps for the
+  // "submitted card": original + latest, per V4 §09)
+}
+```
+
+---
+
+# Employee management (Phase 1F.2)
+
+## `POST /functions/v1/register-employee`
+
+Send the signed-in administrator's access JWT as `Authorization: Bearer <jwt>`, the project publishable or anon key as `apikey`, and a JSON body:
+
+```json
+{"name":"New Employee","request_id":"add853e1-64fc-4d4c-a67b-1ec97d384468"}
+```
+
+Use `crypto.randomUUID()` once per intended employee. Reuse that ID and the same name when retrying, including after a timeout or `502`. Names are trimmed, nonblank, up to 120 characters, and free of control characters. Different request IDs may use the same name. The server derives the actor's department and sets the employee role and initial lifecycle. A successful request or replay returns HTTP `201` and exactly `{user_id, name, role: "employee", is_active: true, activated: false}` describing the original creation. Use the department directory for current state.
+
+The endpoint handles CORS preflight with `OPTIONS`. Handler error responses have one `error` field. Codes are `401 AUTHENTICATION_REQUIRED`, `403 ADMIN_NOT_ELIGIBLE`, `405 METHOD_NOT_ALLOWED`, `409 REQUEST_CONFLICT`, `422 VALIDATION_FAILED`, and `502 REGISTRATION_RETRY_REQUIRED`. The Edge gateway may issue its own authentication response.
+
+The `reserve_employee_registration`, `reconcile_employee_registration`, and `finalize_employee_registration` RPCs are service-role-only. Each rechecks the verified actor under database locks. Finalization takes the Auth UUID and email from the identity matched to the private reservation and trusted provider metadata. The client receives the employee UUID and creation fields.
+
+Disposable runtime acceptance passed 95/95 assertions. Recovery checks replayed real committed operations through Edge. A genuine expired-signed-JWT request is deferred. Hosted transport fault injection was outside the test coverage.
+
+## Authenticated management RPCs
+
+| RPC | Response row |
+| --- | --- |
+| `update_employee_name(p_target_user_id, p_name)` | `{user_id, name}` |
+| `deactivate_employee(p_target_user_id)` | `{user_id, is_active, deactivated_at, revoked_codes, disabled_subscriptions}` |
+| `reactivate_employee(p_target_user_id)` | `{user_id, is_active, activated}` |
+
+These RPCs require an eligible administrator and a same-department employee target. Deactivation blocks protected HADIR access, revokes outstanding activation codes, and disables push subscriptions atomically. Attendance history is preserved. Reactivation preserves `activated_at`. Revoked codes and disabled subscriptions stay retired. An inactive-to-active transition requires a fresh native Supabase session created after the cutoff. Existing sessions, including sessions created while inactive and old sessions whose JWT has been refreshed, remain ineligible for protected HADIR resources. Repeating reactivation for an active employee preserves the current cutoff. The cutoff controls HADIR application access. Native session refresh remains governed by Supabase Auth.
+
+For future code issuance and redemption, an eligible administrator can issue a fresh code to either a previously activated returning employee or an unactivated employee. Redemption should check the target's active profile and active department, validate and claim the code, issue a fresh native session, then finalize under department/profile locks before returning that session. Preserve the first activation timestamp. Recheck the newly issued session against the cutoff before returning it.
+
+## submit_attendance contract sync (0019 final implementation)
+
+- **Locking:** department `FOR SHARE` → caller profile `FOR SHARE` → eligibility recheck → upsert (department-first/profile-second order, consistent across mutation APIs).
+- **Error contract (final):** `42501 AUTHENTICATION_REQUIRED` / `42501 CALLER_NOT_ELIGIBLE` (incl. after-lock recheck) / `23514 VALIDATION_FAILED` (status/Mix/leave) / `23505 ATTENDANCE_ALREADY_RECORDED` / `P0001 ATTENDANCE_WRITE_FAILED` (row not returned).
+- **Runtime status:** acceptance suite `phase1f1_submit_attendance.sql` **passed** on the disposable project; nine rollback verification counts confirmed zero.
+
+**Phase 1F.1 recorded:** migration 0019 deployed (19/19), acceptance suite passed, clean rollback verified.
