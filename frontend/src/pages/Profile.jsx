@@ -14,6 +14,8 @@ import {
 
 import { useAuth } from '../lib/auth'
 import AppHeader from '../components/AppHeader'
+import NotificationPreferences from '../components/NotificationPreferences'
+import InstallationPreferences from '../components/InstallationPreferences'
 
 const DEPARTMENT_NAMES = {
   DQS: 'Data Quality & Standards',
@@ -151,34 +153,12 @@ export default function Profile() {
             Preferences
           </h2>
 
-          <div className="bg-white rounded-2xl
-            p-4 shadow-sm">
+          <NotificationPreferences />
 
-            <div className="flex items-center gap-3">
+          <InstallationPreferences />
 
-              <div className="w-10 h-10 shrink-0
-                rounded-xl bg-teal-50
-                flex items-center justify-center">
-                <Bell
-                  size={20}
-                  className="text-teal-600"
-                />
-              </div>
-
-              <div className="flex-1">
-
-                <p className="text-sm font-semibold
-                  text-slate-800">
-                  Attendance reminders
-                </p>
-
-                <p className="text-xs text-slate-500 mt-1">
-                  Notification setup coming soon
-                </p>
-              </div>
-            </div>
-          </div>
         </section>
+
 
         {/* About Hadir */}
         <section className="space-y-2">
@@ -209,30 +189,6 @@ export default function Profile() {
                   throughout the current day.
                   Previous attendance records
                   are read-only.
-                </p>
-              </div>
-            </div>
-
-            <div className="border-t border-slate-100" />
-
-            <div className="flex items-start gap-3">
-
-              <Smartphone
-                size={21}
-                className="text-teal-600 shrink-0"
-              />
-
-              <div>
-                <p className="text-sm font-semibold
-                  text-slate-800">
-                  Add to Home Screen
-                </p>
-
-                <p className="text-xs text-slate-500
-                  leading-relaxed mt-1">
-                  On supported mobile browsers,
-                  add Hadir to your home screen
-                  for convenient access.
                 </p>
               </div>
             </div>

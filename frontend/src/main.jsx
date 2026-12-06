@@ -17,12 +17,31 @@ import Manage from './pages/Manage'
 
 import './index.css'
 import Home from './pages/Home'
+import './lib/pwa'
 
-//if ('serviceWorker' in navigator) {
-//  window.addEventListener('load', () => {
-//    navigator.serviceWorker.register('/sw.js').catch(() => {})
-//  })
-//}
+
+if (
+  import.meta.env.PROD &&
+  'serviceWorker' in navigator
+) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker
+      .register('/sw.js')
+      .then((registration) => {
+        console.info(
+          'Hadir service worker registered:',
+          registration.scope
+        )
+      })
+      .catch((error) => {
+        console.error(
+          'Service worker registration failed:',
+          error
+        )
+      })
+  })
+}
+
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
