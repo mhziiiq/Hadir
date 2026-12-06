@@ -1,0 +1,1 @@
+{"name":"hadir-auth-poc","private":true,"type":"module","version":"0.1.0","description":"Isolated Phase 1D authentication proof of concept. Not part of the production app.","dependencies":{"@supabase/supabase-js":"^2.120.0"}}

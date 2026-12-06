@@ -1,0 +1,70 @@
+name: HADIR disposable notifications
+
+on:
+  schedule:
+    - cron: '2-57/5 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: hadir-disposable-notifications
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    if: ${{ github.repository == 'mhziiiq/Hadir' && github.ref_name == github.event.repository.default_branch && vars.HADIR_DISPOSABLE_SCHEDULER_ENABLED == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: hadir-disposable-notifications
+    steps:
+      - name: Poll the disposable notification worker
+        shell: bash
+        env:
+          HADIR_DISPOSABLE_WORKER_KEY: ${{ secrets.HADIR_DISPOSABLE_WORKER_KEY }}
+          HADIR_DISPOSABLE_SUPABASE_API_KEY: ${{ secrets.HADIR_DISPOSABLE_SUPABASE_API_KEY }}
+        run: |
+          node --input-type=module <<'JS'
+          const endpoint = 'https://yqljstuvhnzamgflnytr.supabase.co/functions/v1/send-attendance-notifications'
+          const workerKey = process.env.HADIR_DISPOSABLE_WORKER_KEY ?? ''
+          const apiKey = process.env.HADIR_DISPOSABLE_SUPABASE_API_KEY ?? ''
+          const batchSize = 12
+          const maxBatches = 4
+
+          async function poll() {
+            if (workerKey.length !== 43 || !/^[A-Za-z0-9_-]{43}$/.test(workerKey)
+                || !/^[A-Za-z0-9_.-]+$/.test(apiKey)) {
+              throw new Error('Missing or malformed disposable scheduler secrets')
+            }
+
+            let total = 0
+            for (let batch = 0; batch < maxBatches; batch++) {
+              const response = await fetch(endpoint, {
+                method: 'POST',
+                headers: {
+                  'content-type': 'application/json',
+                  apikey: apiKey,
+                  'x-hadir-worker-key': workerKey,
+                },
+                body: '{}',
+                redirect: 'error',
+                signal: AbortSignal.timeout(55_000),
+              }).catch(() => null)
+              if (!response) throw new Error('Worker request failed or timed out')
+              if (response.status !== 200) throw new Error(`Worker returned HTTP ${response.status}`)
+              const result = await response.json().catch(() => null)
+              if (!Number.isInteger(result?.claimed) || result.claimed < 0 || result.claimed > batchSize
+                  || result.finalized !== result.claimed) {
+                throw new Error('Worker returned invalid or incomplete batch counts')
+              }
+              total += result.claimed
+              if (result.claimed < batchSize) break
+            }
+            console.log(`Disposable worker poll completed: ${total} finalized`)
+          }
+
+          await poll().catch(error => {
+            console.error(error.message)
+            process.exitCode = 1
+          })
+          JS
