@@ -1,5 +1,5 @@
 
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import {
   UserPlus,
@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 
 import { useAuth } from '../lib/auth'
-import * as api from '../lib/api'
+import * as api from '../lib/employeeService'
 import AppHeader from '../components/AppHeader'
 
 const INPUT_STYLE =
@@ -32,12 +32,8 @@ const ACTIVATION_STYLES = {
     label: 'Not activated',
     className: 'bg-slate-100 text-slate-600',
   },
-  pending: {
-    label: 'Awaiting activation',
-    className: 'bg-amber-50 text-amber-700',
-  },
-  expired: {
-    label: 'Code expired',
+  inactive: {
+    label: 'Inactive',
     className: 'bg-red-50 text-red-600',
   },
 }
@@ -84,9 +80,6 @@ function ActivationBadge({ status }) {
         <Check size={11} />
       )}
 
-      {status === 'pending' && (
-        <Clock size={11} />
-      )}
 
       {config.label}
     </span>
@@ -94,146 +87,133 @@ function ActivationBadge({ status }) {
 }
 
 export default function Team() {
+  const { user, isAdmin } = useAuth()
+  if (!user || !isAdmin) return null
+  return <MemberManager key={`${user.user_id}:${user.department_id}`} />
+}
+
+function MemberManager() {
   const { department, user, isAdmin } = useAuth()
-
-  const [members, setMembers] = useState(
-    () => api.getUsers(department).filter(
-      (member) => member.active !== false
-    )
-  )
-
+  const [members, setMembers] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
+  const [busy, setBusy] = useState(false)
   const [search, setSearch] = useState('')
-
   const [showRegister, setShowRegister] = useState(false)
   const [newName, setNewName] = useState('')
-
   const [editing, setEditing] = useState(null)
   const [editName, setEditName] = useState('')
-
   const [confirmMember, setConfirmMember] = useState(null)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [activationModal, setActivationModal] = useState(null)
   const [confirmActivation, setConfirmActivation] = useState(null)
   const [copied, setCopied] = useState(false)
+  const lock = useRef(false)
+  const request = useRef(null)
+  const refreshId = useRef(0)
+  const mounted = useRef(false)
 
-  const filteredMembers = members
-    .filter((member) =>
-      member.name
-        .toLowerCase()
-        .includes(search.trim().toLowerCase())
-    )
-    .sort((a, b) => {
-      if (a.role !== b.role) {
-        return a.role === 'admin' ? -1 : 1
+  const filteredMembers = members.filter(member =>
+    member.name.toLowerCase().includes(search.trim().toLowerCase())
+  ).sort((a, b) => a.role !== b.role
+    ? (a.role === 'admin' ? -1 : 1)
+    : Number(b.is_active) - Number(a.is_active) || a.name.localeCompare(b.name))
+
+  async function refresh() {
+    if (!mounted.current) return
+    const id = ++refreshId.current
+    setLoading(true)
+    setLoadError('')
+    try {
+      const result = await api.getDepartmentMembers()
+      if (!result.some(m => m.user_id === user.user_id && m.role === 'admin' && m.is_active && m.activated)) {
+        throw new Error('Unable to verify department access. Please sign in again.')
       }
-
-      return a.name.localeCompare(b.name)
-    })
-
-  function refresh() {
-    setMembers(
-      api.getUsers(department).filter(
-        (member) => member.active !== false
-      )
-    )
+      if (mounted.current && id === refreshId.current) setMembers(result)
+    } catch (err) {
+      if (mounted.current && id === refreshId.current) {
+        setMembers([])
+        setLoadError(err.message || 'Unable to load members.')
+      }
+    } finally {
+      if (mounted.current && id === refreshId.current) setLoading(false)
+    }
   }
+
+  useEffect(() => {
+    mounted.current = true
+    refresh()
+    const focus = () => { if (!lock.current) refresh() }
+    window.addEventListener('focus', focus)
+    return () => {
+      mounted.current = false
+      ++refreshId.current
+      window.removeEventListener('focus', focus)
+    }
+  }, [user.user_id, user.department_id])
 
   function canManage(member) {
-    return (
-      isAdmin &&
-      member.department === department &&
-      member.role === 'employee' &&
-      member.user_id !== user.user_id
-    )
+    return isAdmin && member.role === 'employee' && member.user_id !== user.user_id
   }
 
-  function registerEmployee(event) {
-    event.preventDefault()
-
+  async function runMutation(action) {
+    if (lock.current || loading || loadError || !isAdmin) return
+    lock.current = true
+    setBusy(true)
     setError('')
     setMessage('')
+    try { await action() }
+    catch (err) { if (mounted.current) setError(err.message || 'Unable to complete request.') }
+    finally {
+      lock.current = false
+      if (mounted.current) setBusy(false)
+    }
+  }
 
+  function validName(name) {
+    return name.length > 0 && name.length <= 120 && !/[\u0000-\u001F\u007F-\u009F]/.test(name)
+  }
+
+  async function registerEmployee(event) {
+    event.preventDefault()
     const name = newName.trim()
-
-    if (!name) {
-      setError('Please enter the employee name.')
-      return
-    }
-
-    if (!isAdmin || !department) {
-      setError('You cannot register employees.')
-      return
-    }
-
-    try {
-      // Temporary compatibility with the existing mock API.
-      // This is not a real email address or activation code.
-      const mockEmail =
-        `member-${crypto.randomUUID()}@hadir.invalid`
-
-      api.addMember({
-        name,
-        email: mockEmail,
-        role: 'employee',
-        department,
-      })
-
-      refresh()
+    if (!validName(name)) { setError('Enter a valid employee name.'); return }
+    await runMutation(async () => {
+      if (request.current && request.current.name !== name) {
+        throw new Error('Retry the previous registration using the same name first.')
+      }
+      if (!request.current) request.current = { name, id: crypto.randomUUID() }
+      await api.registerEmployee(name, request.current.id)
+      request.current = null
+      if (!mounted.current) return
       setNewName('')
       setShowRegister(false)
       setSearch('')
       setMessage(`${name} registered successfully.`)
-
-    } catch (err) {
-      setError(err.message || 'Registration failed.')
-    }
+      await refresh()
+    })
   }
 
-  function generateCode(member) {
-    if (!canManage(member)) return
-
-    setError('')
-    setMessage('')
-    setCopied(false)
-
-    try {
-      const result = api.generateActivationCode(
-        member.user_id
-      )
-
-      setActivationModal({
-        name: member.name,
-        code: result.code,
-        expires_at: result.expires_at,
-      })
-
+  async function generateCode(member) {
+    if (!canManage(member) || !member.is_active) return
+    await runMutation(async () => {
+      const result = await api.generateActivationCode(member.user_id)
+      if (!mounted.current) return
+      setCopied(false)
+      setActivationModal({ name: member.name, code: result.code, expires_at: result.expires_at })
       setConfirmActivation(null)
-      refresh()
-
-    } catch (err) {
-      setConfirmActivation(null)
-      setError(
-        err.message || 'Unable to generate activation code.'
-      )
-    }
+      await refresh()
+    })
   }
 
   async function copyActivationCode() {
     if (!activationModal) return
-
     try {
-      await navigator.clipboard.writeText(
-        activationModal.code
-      )
-
+      await navigator.clipboard.writeText(activationModal.code)
       setCopied(true)
       setError('')
-
-    } catch {
-      setCopied(false)
-      setError('Unable to copy. Please copy manually.')
-    }
+    } catch { setCopied(false); setError('Unable to copy. Please copy manually.') }
   }
 
   function closeActivationModal() {
@@ -243,63 +223,43 @@ export default function Team() {
   }
 
   function startEdit(member) {
-    if (!canManage(member)) return
-
+    if (!canManage(member) || !member.is_active) return
     setError('')
     setMessage('')
     setEditing(member)
     setEditName(member.name)
   }
 
-  function saveEdit(event) {
+  async function saveEdit(event) {
     event.preventDefault()
-
     const name = editName.trim()
-
-    if (!name) {
-      setError('Employee name cannot be empty.')
-      return
+    if (!validName(name) || !editing || !canManage(editing)) {
+      setError('Enter a valid employee name.'); return
     }
-
-    if (!editing || !canManage(editing)) return
-
-    try {
-      api.updateMember(editing.user_id, {
-        name,
-      })
-
-      refresh()
+    await runMutation(async () => {
+      await api.updateEmployeeName(editing.user_id, name)
+      if (!mounted.current) return
       setEditing(null)
       setEditName('')
-      setError('')
       setMessage('Employee name updated.')
-
-    } catch (err) {
-      setError(err.message || 'Update failed.')
-    }
+      await refresh()
+    })
   }
 
-  function changeAccountStatus() {
-    if (!confirmMember || !canManage(confirmMember)) {
-      return
-    }
-
-    try {
-      api.deactivateMember(confirmMember.user_id)
-
-      refresh()
-
-      setMessage(
-        `${confirmMember.name} removed successfully.`
-      )
-
+  async function changeAccountStatus() {
+    if (!confirmMember || !canManage(confirmMember)) return
+    await runMutation(async () => {
+      if (confirmMember.is_active) await api.deactivateEmployee(confirmMember.user_id)
+      else await api.reactivateEmployee(confirmMember.user_id)
+      if (!mounted.current) return
+      setMessage(confirmMember.is_active
+        ? `${confirmMember.name} deactivated successfully.`
+        : `${confirmMember.name} reactivated. Generate a fresh activation code.`)
       setConfirmMember(null)
-      setError('')
-
-    } catch (err) {
-      setError(err.message || 'Unable to remove member.')
-    }
+      await refresh()
+    })
   }
+
   return (
     <div className="min-h-dvh bg-slate-100 pb-8">
 
@@ -328,14 +288,16 @@ export default function Team() {
           </p>
 
           <p className="text-3xl font-bold text-teal-700 mt-1">
-            {members.length}
+            {loading || loadError ? '—' : members.length}
           </p>
         </div>
 
         {/* Register employee */}
         <button
           type="button"
+          disabled={busy || loading || !!loadError}
           onClick={() => {
+            if (request.current) setNewName(request.current.name)
             setShowRegister(true)
             setError('')
             setMessage('')
@@ -377,6 +339,8 @@ export default function Team() {
           </p>
         )}
 
+        {loading && <p role="status" className="text-sm text-slate-500">Loading members...</p>}
+        {loadError && <div role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{loadError} <button disabled={busy} onClick={refresh} className="underline">Retry</button></div>}
         {/* Search */}
         <div className="relative">
 
@@ -413,11 +377,11 @@ export default function Team() {
         <div className="space-y-3">
 
           {filteredMembers.map((member) => {
-            const active = member.active !== false
+            const active = member.is_active === true
             const isMe = member.user_id === user.user_id
 
             const activation = canManage(member)
-              ? api.getActivationStatus(member.user_id)
+              ? { status: !active ? 'inactive' : member.activated ? 'activated' : 'not_activated' }
               : null
 
             return (
@@ -470,17 +434,14 @@ export default function Team() {
                 </div>
 
 
-                {activation && (
+                {activation && active && (
                   <div className="mt-3">
                     <button
                       type="button"
+                      disabled={busy || loading || !!loadError}
                       onClick={() => {
-                        if (activation.status === 'not_activated') {
-                          generateCode(member)
-                        } else {
-                          setError('')
-                          setConfirmActivation(member)
-                        }
+                        setError('')
+                        setConfirmActivation(member)
                       }}
                       className="w-full flex items-center
         justify-center gap-2 rounded-lg
@@ -490,11 +451,7 @@ export default function Team() {
                     >
                       <KeyRound size={15} />
 
-                      {activation.status === 'not_activated'
-                        ? 'Generate activation code'
-                        : activation.status === 'activated'
-                          ? 'Generate new activation code'
-                          : 'Regenerate activation code'}
+                      Generate activation code
                     </button>
                   </div>
                 )}
@@ -506,6 +463,7 @@ export default function Team() {
                     mt-3 pt-3">
 
                     <button
+                      disabled={!active || busy || loading || !!loadError}
                       onClick={() => startEdit(member)}
                       className="flex items-center gap-1.5
                         text-xs font-semibold text-teal-700"
@@ -515,15 +473,16 @@ export default function Team() {
                     </button>
 
                     <button
+                      disabled={busy || loading || !!loadError}
                       onClick={() => {
                         setError('')
                         setConfirmMember(member)
                       }}
                       className="flex items-center gap-1.5
-    text-xs font-semibold text-red-600"
+    text-xs font-semibold text-slate-700"
                     >
-                      <UserMinus size={15} />
-                      Remove
+                      {active ? <UserMinus size={15} /> : <UserCheck size={15} />}
+                      {active ? 'Deactivate' : 'Reactivate'}
                     </button>
                   </div>
                 )}
@@ -539,7 +498,7 @@ export default function Team() {
         </div>
 
         {/* Empty state */}
-        {filteredMembers.length === 0 && (
+        {!loading && !loadError && filteredMembers.length === 0 && (
           <div className="bg-white rounded-2xl
             p-8 text-center shadow-sm">
 
@@ -553,7 +512,7 @@ export default function Team() {
             </p>
 
             <p className="text-xs text-slate-500 mt-1">
-              Try another name or account status.
+              Try another name.
             </p>
           </div>
         )}
@@ -592,6 +551,7 @@ export default function Team() {
               <button
                 type="button"
                 aria-label="Close registration"
+                disabled={busy}
                 onClick={() => setShowRegister(false)}
               >
                 <X size={21} className="text-slate-400" />
@@ -609,6 +569,7 @@ export default function Team() {
               <input
                 id="new-name"
                 value={newName}
+                readOnly={busy || !!request.current}
                 onChange={(e) => setNewName(e.target.value)}
                 placeholder="Enter employee's name"
                 required
@@ -654,7 +615,7 @@ export default function Team() {
 
             <button
               type="submit"
-              disabled={!newName.trim()}
+              disabled={busy || loading || !!loadError || !newName.trim()}
               className="w-full bg-teal-600 text-white
                 rounded-xl py-3 text-sm font-semibold
                 disabled:opacity-50"
@@ -664,6 +625,7 @@ export default function Team() {
 
             <button
               type="button"
+              disabled={busy}
               onClick={() => setShowRegister(false)}
               className="w-full border border-slate-200
                 rounded-xl py-3 text-sm text-slate-600"
@@ -712,6 +674,7 @@ export default function Team() {
 
               <button
                 type="button"
+                disabled={busy}
                 onClick={() => {
                   setEditing(null)
                   setError('')
@@ -724,7 +687,7 @@ export default function Team() {
 
               <button
                 type="submit"
-                disabled={!editName.trim()}
+                disabled={busy || loading || !!loadError || !editName.trim()}
                 className="bg-teal-600 text-white
                   rounded-xl py-3 text-sm font-semibold
                   disabled:opacity-50"
@@ -777,10 +740,12 @@ export default function Team() {
               </p>
             </div>
 
+            {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
             <div className="grid grid-cols-2 gap-3">
 
               <button
                 type="button"
+                disabled={busy}
                 onClick={() => setConfirmActivation(null)}
                 className="border border-slate-200
             rounded-xl py-3 text-sm font-semibold
@@ -791,6 +756,7 @@ export default function Team() {
 
               <button
                 type="button"
+                disabled={busy || loading || !!loadError}
                 onClick={() => generateCode(confirmActivation)}
                 className="bg-teal-600 text-white
             rounded-xl py-3 text-sm font-semibold"
@@ -945,26 +911,24 @@ export default function Team() {
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="Remove member"
+            aria-label="Change account status"
             className="w-full max-w-sm bg-white
         rounded-2xl p-5 shadow-xl space-y-4"
           >
 
             <h2 className="text-lg font-bold text-slate-800">
-              Remove member?
+              {confirmMember.is_active ? 'Deactivate member?' : 'Reactivate member?'}
             </h2>
 
             <p className="text-sm text-slate-600 leading-relaxed">
-              Are you sure you want to remove
+              Are you sure you want to {confirmMember.is_active ? 'deactivate' : 'reactivate'}
               {' '}{confirmMember.name}{' '}
-              from this department?
+              in this department?
             </p>
 
             <div className="bg-slate-100 rounded-xl p-3">
               <p className="text-xs text-slate-600 leading-relaxed">
-                This member will no longer appear in the
-                department's active attendance list.
-                Previous attendance records will be retained.
+                {confirmMember.is_active ? 'Access will be revoked and previous attendance retained.' : 'Previous attendance will be retained. Generate a fresh activation code after reactivation.'}
               </p>
             </div>
 
@@ -977,6 +941,7 @@ export default function Team() {
             <div className="grid grid-cols-2 gap-3">
 
               <button
+                disabled={busy}
                 onClick={() => {
                   setConfirmMember(null)
                   setError('')
@@ -989,11 +954,12 @@ export default function Team() {
               </button>
 
               <button
+                disabled={busy || loading || !!loadError}
                 onClick={changeAccountStatus}
                 className="bg-red-600 text-white
             rounded-xl py-3 text-sm font-semibold"
               >
-                Remove member
+                {confirmMember.is_active ? 'Deactivate' : 'Reactivate'}
               </button>
 
             </div>

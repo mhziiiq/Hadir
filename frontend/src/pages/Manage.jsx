@@ -1,9 +1,9 @@
-
 import { Link } from 'react-router-dom'
 import {
   UsersRound,
   Settings,
   ChevronRight,
+  ArrowLeft,
 } from 'lucide-react'
 import AppHeader from '../components/AppHeader'
 
@@ -20,6 +20,7 @@ export default function Manage() {
       description: 'Configure reminders and working days',
       icon: Settings,
       to: '/manage/settings',
+      disabled: true,
     },
   ]
 
@@ -31,9 +32,16 @@ export default function Manage() {
       />
 
       <div className="max-w-md mx-auto px-4 mt-4 space-y-3">
+        <Link to="/" className="inline-flex items-center gap-2 text-sm font-medium text-teal-700"><ArrowLeft size={17} /> Back to Home</Link>
         {items.map((item) => {
           const Icon = item.icon
 
+          if (item.disabled) return (
+            <div key={item.to} aria-disabled="true" className="flex items-center gap-4 bg-white rounded-2xl p-4 shadow-sm opacity-60">
+              <Icon size={24} className="text-slate-500" />
+              <div><p className="font-semibold">{item.title}</p><p className="text-xs text-slate-500">Coming in Phase 7.7</p></div>
+            </div>
+          )
           return (
             <Link
               key={item.to}
