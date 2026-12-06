@@ -100,23 +100,23 @@ insert into public.settings (department_id, updated_by) values ('11111111-1111-1
 -- =====================================================================
 
 -- 1.1 positive: valid combinations (spec section 03)
-select tests.expect('mix WIO+AL valid',        public.hadir_mix_valid(array['WIO','AL']::text[]));
-select tests.expect('mix WFH+EL valid',        public.hadir_mix_valid(array['WFH','EL']::text[]));
-select tests.expect('mix WIO+WOO+HL valid',    public.hadir_mix_valid(array['WIO','WOO','HL']::text[]));
-select tests.expect('mix 6 distinct valid',    public.hadir_mix_valid(array['WIO','WOO','WFH','AL','EL','HL']::text[]));
+select tests.expect('mix WIO+AL valid',        hadir_internal.mix_valid(array['WIO','AL']::text[]));
+select tests.expect('mix WFH+EL valid',        hadir_internal.mix_valid(array['WFH','EL']::text[]));
+select tests.expect('mix WIO+WOO+HL valid',    hadir_internal.mix_valid(array['WIO','WOO','HL']::text[]));
+select tests.expect('mix 6 distinct valid',    hadir_internal.mix_valid(array['WIO','WOO','WFH','AL','EL','HL']::text[]));
 
 -- 1.2 negative: duplicates, single, leave-only, MC, NULL element, empty, NULL input
-select tests.expect('mix duplicate invalid',   not public.hadir_mix_valid(array['WIO','WIO']::text[]));
-select tests.expect('mix single invalid',      not public.hadir_mix_valid(array['WIO']::text[]));
-select tests.expect('mix leave-only invalid',  not public.hadir_mix_valid(array['AL','EL']::text[]));
-select tests.expect('mix MC invalid',          not public.hadir_mix_valid(array['MC','WIO']::text[]));
-select tests.expect('mix null element invalid',not public.hadir_mix_valid(array['WIO','AL',null]::text[]));
-select tests.expect('mix empty invalid',       not public.hadir_mix_valid(array[]::text[]));
-select tests.expect('mix null input false (not null)', public.hadir_mix_valid(null::text[]) is false);
+select tests.expect('mix duplicate invalid',   not hadir_internal.mix_valid(array['WIO','WIO']::text[]));
+select tests.expect('mix single invalid',      not hadir_internal.mix_valid(array['WIO']::text[]));
+select tests.expect('mix leave-only invalid',  not hadir_internal.mix_valid(array['AL','EL']::text[]));
+select tests.expect('mix MC invalid',          not hadir_internal.mix_valid(array['MC','WIO']::text[]));
+select tests.expect('mix null element invalid',not hadir_internal.mix_valid(array['WIO','AL',null]::text[]));
+select tests.expect('mix empty invalid',       not hadir_internal.mix_valid(array[]::text[]));
+select tests.expect('mix null input false (not null)', hadir_internal.mix_valid(null::text[]) is false);
 
 -- 1.3 negative: multidimensional arrays rejected (array_ndims = 1)
-select tests.expect('mix 2-D array invalid',   not public.hadir_mix_valid(array[array['WIO','AL']]::text[]));
-select tests.expect('mix 2-D array invalid 2', not public.hadir_mix_valid(array[array['WIO','AL'],array['WFH','EL']]::text[]));
+select tests.expect('mix 2-D array invalid',   not hadir_internal.mix_valid(array[array['WIO','AL']]::text[]));
+select tests.expect('mix 2-D array invalid 2', not hadir_internal.mix_valid(array[array['WIO','AL'],array['WFH','EL']]::text[]));
 
 -- =====================================================================
 -- 2. Attendance CHECK constraints (unused dates: 2000-01-01 / 2000-01-02)
@@ -216,8 +216,8 @@ select tests.expect_fail('cross-department notification recipient rejected',
 -- 5. Working days and schedule ordering
 -- =====================================================================
 
-select tests.expect('working days null input false', public.hadir_working_days_valid(null::smallint[]) is false);
-select tests.expect('working days default valid',    public.hadir_working_days_valid(array[1,2,3,4,5]::smallint[]));
+select tests.expect('working days null input false', hadir_internal.working_days_valid(null::smallint[]) is false);
+select tests.expect('working days default valid',    hadir_internal.working_days_valid(array[1,2,3,4,5]::smallint[]));
 
 select tests.expect_fail('empty working days rejected',
   'update public.settings set working_days = ''{}'' where department_id = ''11111111-1111-1111-1111-111111111111''',
@@ -290,4 +290,6 @@ select tests.expect('deactivation consistency across all fixtures',
                   or (not is_active and deactivated_at is null)));
 
 -- Everything above ran inside one transaction; discard all test data.
+-- Explicit success marker: reaching this SELECT proves every assertion passed
+select 'SUITE PASSED: phase1b â€” all assertions completed' as result;
 rollback;

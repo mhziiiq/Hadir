@@ -24,3 +24,5 @@ Thumbs.db
 supabase/poc/auth-v4/.env
 supabase/poc/auth-v4/node_modules/
 supabase/poc/auth-v4/.poc-uuids.json
+supabase/poc/auth-v4/.deact-token.tmp
+supabase/poc/auth-v4/.identity-map.json

@@ -1,4 +1,4 @@
--- HADIR Phase 1E.7 Ã¢â‚¬â€ V4 acceptance tests (constraint + RLS + privacy).
+-- HADIR Phase 1E.7 ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â V4 acceptance tests (constraint + RLS + privacy).
 -- Fictional fixtures ONLY. Entire script runs in ONE transaction, rolled
 -- back at the end. NOT executed against any database yet (Phase 2 runtime
 -- execution plan in docs/V4_DATABASE_VERIFICATION.md).
@@ -293,9 +293,28 @@ select tests.expect('P1 MC masked as On Leave in shared records',
   (select count(*) from public.department_attendance()
     where user_id = '88888888-8888-8888-8888-888888888888' and status = 'On Leave') = 1);
 select tests.expect('P2 shared record has no leave codes / timestamps',
-  (select count(*) from public.department_attendance() where work_modes is not null) >= 0
-  and not exists (select 1 from public.department_attendance()
-    where user_id = '12121212-1212-1212-1212-121212121212' and masked_leave_components = 1));
+  (select count(*) from public.department_attendance()) = 5
+  and not exists (
+    select 1
+    from public.department_attendance() r
+    cross join lateral jsonb_object_keys(to_jsonb(r)) as k(key)
+    where k.key not in (
+      'user_id',
+      'name',
+      'status',
+      'work_modes',
+      'masked_leave_components',
+      'responded'
+    )
+  )
+  and not exists (
+    select 1
+    from public.department_attendance() r
+    cross join lateral unnest(r.work_modes) as w(mode)
+    where w.mode is null
+       or w.mode not in ('WIO', 'WOO', 'WFH')
+  )
+);
 select tests.expect('P3 Mix masks leave components (count only)',
   (select masked_leave_components from public.department_attendance()
     where user_id = '12121212-1212-1212-1212-121212121212') = 1);
@@ -323,4 +342,6 @@ select tests.expect('P13 history includes deactivated member records (H-series F
   (select count(*) from public.department_attendance_history(current_date - 7, current_date, 'daily')) >= 3);
 
 reset role;
+-- Explicit success marker: reaching this SELECT proves every assertion passed
+select 'SUITE PASSED: phase1e — all assertions completed' as result;
 rollback;

@@ -147,3 +147,17 @@ Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 3. OD-9 final team confirmation (MC masking), directory member-state visibility for admins.
 4. Web Push delivery worker + cron — Phase 4.
 5. Frontend integration (api.js/auth.jsx swap) — Phase 3, blocked on 1F contracts.
+
+---
+
+# F-2 Resolution (Phase 2A.3B, 6 December 2026)
+
+**Runtime verdict: Scenario A.** Direct `hador_internal` helper invocation by authenticated/anon is denied (42501) **by design**; every actual RLS policy (departments/profiles/attendance/settings) and all five public read RPCs execute correctly **without** client schema USAGE. The earlier F-2 caveat is resolved at runtime: policy expression evaluation does not require caller-side USAGE in the deployed configuration; the invoker RPCs' internal helper calls succeed under authenticated.
+
+Consequently: **migration 0017 (USAGE grant) is unnecessary and not created**; the private-schema lockdown stands; F-2 is closed as a test-side compatibility defect (Phase 1C revised accordingly). Full regression and SDK verification remain pending before this is treated as production-proven.
+
+---
+
+# Directory RPC Defect & Correction (Phase 2A, 6 December 2026)
+
+Runtime-confirmed defect: `department_directory()` employee branch omitted `p.is_active`, exposing previously-activated-deactivated members to eligible employees (evidence: 5 rows incl. deactivated Farah; expected 4). Corrective forward-only migration **0017** prepared (NOT deployed): `create or replace` with `hador_is_eligible_admin() OR (p.is_active AND p.activated_at IS NOT NULL)`. All security properties preserved; migrations 0001–0016 untouched. The other four read RPCs audited clean (history retention of deactivated members is intended V4 behaviour). The 1C suite now covers all three member lifecycle states plus admin full-roster visibility (82 assertions); 1E validated unchanged (E10/E14/E19 unaffected). B1.4 diagnostic false-negatives were infrastructure artefacts (owner-role helper calls without JWT claims). Full runtime verification of 0017 pending deployment approval.
