@@ -1,0 +1,37 @@
+# --- Secrets & environment files ---
+.env
+.env.local
+.env.*.local
+.env.keys
+*.pem
+signing_keys.json
+
+# --- Supabase CLI local artifacts ---
+# (supabase/.gitignore already covers .branches/.temp; kept here for safety)
+supabase/.temp/
+supabase/.branches/
+supabase/.env
+
+# --- Node ---
+node_modules/
+npm-debug.log*
+
+# --- OS / editor ---
+.DS_Store
+Thumbs.db
+
+# --- Auth PoC (Phase 1D) ---
+supabase/poc/auth-v4/.env
+supabase/poc/auth-v4/node_modules/
+supabase/poc/auth-v4/.poc-uuids.json
+supabase/poc/auth-v4/.deact-token.tmp
+supabase/poc/auth-v4/.identity-map.json
+
+# Phase 2A runtime-generated test artifacts
+supabase/poc/auth-v4/*.log
+supabase/tests/phase2a_taskB_fixtures.sql
+supabase/tests/phase2a_taskB_cleanup.sql
+supabase/tests/phase2a_deactivate.sql
+# Additional environment file protection
+.env.*
+!.env.example

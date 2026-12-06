@@ -1,5 +1,5 @@
 
-const CACHE = 'hadir-v5'
+const CACHE = 'hadir-v6'
 
 const STATIC_ASSETS = [
   '/manifest.json',
@@ -156,9 +156,7 @@ self.addEventListener('push', (event) => {
         body: payload.body,
         icon: '/icon-192.png',
         badge: '/icon-192.png',
-
         tag: `hadir-${payload.kind}`,
-
         data: {
           destination: payload.destination,
         },
@@ -182,8 +180,7 @@ function getNotificationRoute(data) {
     return NOTIFICATION_ROUTES[data.destination]
   }
 
-  // Compatibility with existing local test
-  // notifications and previous Hadir notifications.
+  // Compatibility with previous local notifications
   if (!data.destination && data.url === '/') {
     return '/'
   }
@@ -191,18 +188,19 @@ function getNotificationRoute(data) {
   return null
 }
 
-
 // Open the appropriate Hadir page
 self.addEventListener('notificationclick', (event) => {
+  const route = getNotificationRoute(
+    event.notification.data
+  )
+
   event.notification.close()
 
   event.waitUntil((async () => {
-    const route = getNotificationRoute(
-      event.notification.data
-    )
-
     if (!route) {
-      console.warn('[Hadir SW] Unknown notification destination')
+      console.warn(
+        '[Hadir SW] Unknown notification destination'
+      )
       return
     }
 
@@ -211,32 +209,76 @@ self.addEventListener('notificationclick', (event) => {
       self.location.origin
     )
 
+    console.info(
+      '[Hadir SW] Notification clicked:',
+      route
+    )
+
     try {
       const windows = await self.clients.matchAll({
         type: 'window',
         includeUncontrolled: true,
       })
 
-      for (const client of windows) {
-        const current = new URL(client.url)
+      const appWindows = windows.filter((client) => {
+        return new URL(client.url).origin ===
+          self.location.origin
+      })
 
-        if (current.origin !== self.location.origin) {
-          continue
-        }
+      console.info(
+        '[Hadir SW] Available windows:',
+        appWindows.length
+      )
 
+      // Prefer a window already on the requested page
+      const matchingWindow = appWindows.find(
+        (client) => client.url === target.href
+      )
+
+      if (matchingWindow) {
         try {
-          const focused = await client.focus()
+          await matchingWindow.focus()
+          return
+        } catch (error) {
+          console.warn(
+            '[Hadir SW] Matching window focus failed',
+            error
+          )
+        }
+      }
 
-          if (current.href === target.href) {
-            return
+      // Navigate an existing Hadir window
+      for (const client of appWindows) {
+        try {
+          // Attempt focus without making it a
+          // prerequisite for navigation.
+          try {
+            await client.focus()
+          } catch (error) {
+            console.warn(
+              '[Hadir SW] Initial focus failed',
+              error
+            )
           }
 
-          const navigated = await focused.navigate(
+          const navigated = await client.navigate(
             target.href
           )
 
           if (navigated) {
-            return
+            console.info(
+              '[Hadir SW] Existing window navigated'
+            )
+
+            try {
+              await navigated.focus()
+              return
+            } catch (error) {
+              console.warn(
+                '[Hadir SW] Final focus failed',
+                error
+              )
+            }
           }
         } catch (error) {
           console.warn(
@@ -246,12 +288,19 @@ self.addEventListener('notificationclick', (event) => {
         }
       }
 
+      // No usable existing window: open Hadir
+      console.info(
+        '[Hadir SW] Opening new window'
+      )
+
       const opened = await self.clients.openWindow(
         target.href
       )
 
       if (!opened) {
-        console.warn('[Hadir SW] No window returned')
+        console.warn(
+          '[Hadir SW] No window returned'
+        )
       }
     } catch (error) {
       console.error(
